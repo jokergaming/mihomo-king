@@ -160,7 +160,7 @@ func singBoxInbounds(s *Settings) []map[string]any {
 	inbounds := []map[string]any{{
 		"type":        "mixed",
 		"tag":         "mixed-in",
-		"listen":      "127.0.0.1",
+		"listen":      s.mixedListenAddress(),
 		"listen_port": s.MixedPort,
 	}}
 	if s.TunEnable {

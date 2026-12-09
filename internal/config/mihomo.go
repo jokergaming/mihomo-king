@@ -28,7 +28,10 @@ func (s *Settings) MergeConfig(subYAML []byte) ([]byte, error) {
 	root["external-controller"] = s.Controller
 	root["secret"] = s.Secret
 	root["mixed-port"] = s.MixedPort
-	root["allow-lan"] = true
+	root["allow-lan"] = s.LANProxyEnabled()
+	if s.AllowLAN != nil {
+		root["bind-address"] = s.mixedListenAddress()
+	}
 	root["mode"] = s.Mode
 	root["log-level"] = s.LogLevel
 	root["tun"] = tunBlock(s.TunEnable, s.TunDevice)

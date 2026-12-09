@@ -114,10 +114,7 @@ func xrayNodeRoutes(path string) ([]dashboardNode, error) {
 		return nil, err
 	}
 	var cfg struct {
-		Inbounds []struct {
-			Protocol string `json:"protocol"`
-			Port     int    `json:"port"`
-		} `json:"inbounds"`
+		runtimeInbounds
 		Outbounds []struct {
 			Tag      string `json:"tag"`
 			Protocol string `json:"protocol"`
@@ -132,13 +129,7 @@ func xrayNodeRoutes(path string) ([]dashboardNode, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse xray runtime config: %w", err)
 	}
-	var proxyPort int
-	for _, inbound := range cfg.Inbounds {
-		if inbound.Protocol == "mixed" {
-			proxyPort = inbound.Port
-			break
-		}
-	}
+	proxyPort := cfg.mixedPort()
 	for _, rule := range cfg.Routing.Rules {
 		if rule.Network != "tcp,udp" {
 			continue

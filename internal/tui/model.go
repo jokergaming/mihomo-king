@@ -123,6 +123,7 @@ type Model struct {
 	coreNotice       text
 	coreUpdates      coreUpdateChecks
 	settingsSaveBusy bool
+	lanProxy         *lanProxyMsg
 	pendingCore      coreDownload
 	backups          []string
 	pendingDeletion  *core.BackupDeletion
@@ -236,7 +237,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.subs.SetSize(msg.Width-4, bodyH)
 		m.nodes.SetSize(msg.Width-4, max(3, bodyH-2))
-		m.settingsList.SetSize(msg.Width-4, bodyH)
+		m.resizeSettingsList()
 		return m, nil
 
 	case statusMsg:
@@ -293,10 +294,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setStatus("renamed binary to %s", msg.path)
 		cmd := m.restartCoreChecks()
 		return m, tea.Batch(refreshStatusCmd(m.settings), cmd)
+	case lanProxyMsg:
+		if m.settingsMenu == menuNetwork && !m.settingsSaveBusy && m.settings.LANProxyEnabled() {
+			m.lanProxy = &msg
+		}
+		return m, nil
 	case preferenceSavedMsg:
 		m.settingsSaveBusy = false
 		if msg.err != nil {
 			m.setError(msg.err)
+			if msg.key == settingLANProxy {
+				return m, refreshStatusCmd(m.settings)
+			}
 			return m, nil
 		}
 		msg.apply(m.settings)
@@ -327,6 +336,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.reloadSettings()
 		m.setStatus("setting saved")
 		switch msg.key {
+		case settingLANProxy:
+			m.lanProxy = nil
+			m.clearDashboardDelays()
+			if m.settings.LANProxyEnabled() {
+				return m, tea.Batch(refreshStatusCmd(m.settings), refreshLANProxyCmd(m.settings))
+			}
+			return m, refreshStatusCmd(m.settings)
 		case settingCoreInterval, settingCoreReminders, settingCoreSource, settingCoreChannel:
 			cmd := m.restartCoreChecks()
 			return m, cmd
@@ -337,6 +353,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tickMsg:
+		if m.screen == screenSettings && m.settingsMenu == menuNetwork && !m.settingsSaveBusy && m.settings.LANProxyEnabled() {
+			return m, tea.Batch(refreshStatusCmd(m.settings), tickCmd(), refreshLANProxyCmd(m.settings))
+		}
 		return m, tea.Batch(refreshStatusCmd(m.settings), tickCmd())
 
 	case coreActionMsg:

@@ -149,7 +149,7 @@ func xrayInbounds(s *Settings) []map[string]any {
 	inbounds := []map[string]any{
 		{
 			"tag":      "mixed-in",
-			"listen":   "127.0.0.1",
+			"listen":   s.mixedListenAddress(),
 			"port":     s.MixedPort,
 			"protocol": "mixed",
 			"sniffing": map[string]any{

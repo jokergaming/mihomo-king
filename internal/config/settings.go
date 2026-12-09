@@ -65,6 +65,7 @@ type Settings struct {
 	Controller    string         `yaml:"controller"`
 	Secret        string         `yaml:"secret"`
 	MixedPort     int            `yaml:"mixed_port"`
+	AllowLAN      *bool          `yaml:"allow_lan,omitempty"`
 	Mode          string         `yaml:"mode"`
 	LogLevel      string         `yaml:"log_level"`
 	TestURL       string         `yaml:"test_url"`
@@ -147,7 +148,9 @@ func Load() (*Settings, error) {
 			return nil, fmt.Errorf("parse %s: %w", path, err)
 		}
 		s.appDir = dir
-	case !os.IsNotExist(err):
+	case os.IsNotExist(err):
+		s.AllowLAN = new(false)
+	default:
 		return nil, err
 	}
 
@@ -207,6 +210,21 @@ func (s *Settings) Tool() string {
 	default:
 		return ToolMihomo
 	}
+}
+
+// LANProxyEnabled preserves the former per-core behavior for existing settings.
+func (s *Settings) LANProxyEnabled() bool {
+	if s.AllowLAN == nil {
+		return s.Tool() == ToolMihomo
+	}
+	return *s.AllowLAN
+}
+
+func (s *Settings) mixedListenAddress() string {
+	if s.LANProxyEnabled() {
+		return "0.0.0.0"
+	}
+	return "127.0.0.1"
 }
 
 func (s *Settings) ToolLabel() string {

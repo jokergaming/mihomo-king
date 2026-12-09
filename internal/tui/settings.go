@@ -42,6 +42,7 @@ const (
 	settingGeoGet             = "geo_download"
 	settingController         = "controller"
 	settingMixedPort          = "mixed_port"
+	settingLANProxy           = "allow_lan"
 	settingTunDevice          = "tun_device"
 	settingTunAddress         = "tun_address"
 	settingTestURL            = "test_url"
@@ -169,6 +170,9 @@ func (m Model) settingsEnter() (tea.Model, tea.Cmd) {
 	}
 	if _, ok := settingsParent(sel.id); ok {
 		m.openSettingsMenu(sel.id)
+		if sel.id == menuNetwork && m.settings.LANProxyEnabled() {
+			return m, refreshLANProxyCmd(m.settings)
+		}
 		return m, nil
 	}
 	if sel.id == settingDeleteBackups {
@@ -206,6 +210,9 @@ func (m Model) settingsEnter() (tea.Model, tea.Cmd) {
 	if sel.id == settingDashboardLatency {
 		enabled := !m.settings.DashboardLatencyEnabled
 		return m.savePreference(sel.id, func(s *config.Settings) { s.DashboardLatencyEnabled = enabled })
+	}
+	if sel.id == settingLANProxy {
+		return m.toggleLANProxy()
 	}
 	if sel.id == settingCoreReminders {
 		enabled := !m.settings.CoreUpdateReminders
@@ -351,6 +358,9 @@ func (m Model) updateSettingInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.settingInput.Blur()
 			m.reloadSettings()
 			m.setStatus("setting saved")
+			if m.settingKey == settingMixedPort && m.settings.LANProxyEnabled() {
+				return m, tea.Batch(refreshStatusCmd(m.settings), refreshLANProxyCmd(m.settings))
+			}
 			if oldBin != m.settings.Binary() {
 				cmd := m.restartCoreChecks()
 				return m, tea.Batch(refreshStatusCmd(m.settings), cmd)
@@ -460,6 +470,7 @@ func (m *Model) saveSettingValue(key, raw string) error {
 func (m *Model) openSettingsMenu(menu string) {
 	previous := m.settingsMenu
 	m.settingsMenu = menu
+	m.lanProxy = nil
 	m.settingsList.ResetFilter()
 	m.reloadSettings()
 	m.settingsList.GoToStart()
@@ -477,9 +488,18 @@ func (m *Model) reloadSettings() {
 	previous := m.settingsList
 	m.settingsList.Title = m.tr(cmp.Or(m.settingsMenu, "Settings"))
 	m.settingsList.SetItems(m.settingsRows())
+	m.resizeSettingsList()
 	if previous.FilterState() != list.Unfiltered {
 		restoreListState(&m.settingsList, previous)
 	}
+}
+
+func (m *Model) resizeSettingsList() {
+	height := m.height - 8
+	if m.settingsMenu == menuNetwork && m.settings.LANProxyEnabled() {
+		height -= 3
+	}
+	m.settingsList.SetSize(max(1, m.width-4), max(3, height))
 }
 
 func (m Model) settingsRows() []list.Item {
@@ -540,6 +560,7 @@ func (m Model) settingsRows() []list.Item {
 		return []list.Item{
 			item{title: m.tr("controller"), desc: m.settings.Controller, id: settingController},
 			item{title: m.tr("mixed port"), desc: strconv.Itoa(m.settings.MixedPort), id: settingMixedPort},
+			item{title: m.tr("LAN proxy"), desc: m.tr("%s · enter to toggle", message(autostartState(m.settings.LANProxyEnabled()))), id: settingLANProxy},
 			item{title: m.tr("tun device"), desc: m.settings.TunDevice, id: settingTunDevice},
 			item{title: m.tr("tun address"), desc: m.settings.TunAddress, id: settingTunAddress},
 			item{title: m.tr("download geoip"), desc: m.geoStatus(m.settings), id: settingGeoGet},
@@ -560,6 +581,9 @@ func (m Model) viewSettings() string {
 		return warnStyle.Render(m.tr("Delete the following backups?")) + "\n\n" + ansi.Hardwrap(paths, max(1, m.width-4), false)
 	}
 	body := m.listView(m.settingsList)
+	if m.settingsMenu == menuNetwork && m.settings.LANProxyEnabled() && !m.editingSetting {
+		body += "\n" + m.viewLANProxy()
+	}
 	if row, ok := m.settingsList.SelectedItem().(item); ok && (row.id == settingCoreRestore || row.id == settingBackupRoot) {
 		width := max(1, m.width-4)
 		if ansi.StringWidth(row.desc) > width-2 {

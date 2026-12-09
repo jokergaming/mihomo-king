@@ -339,4 +339,13 @@ var chinese = map[string]string{
 	"%s (LoadBalance: per connection)": "%s（LoadBalance：按连接分配）",
 	"%s (no selection)":                "%s（未选择）",
 	"%s  … %d more":                    "%s  … 另有 %d 项",
+
+	"LAN proxy":                                      "局域网代理",
+	"%s · enter to toggle":                           "%s · enter 切换",
+	"Checking the LAN proxy address…":                "正在检查局域网代理地址…",
+	"No active LAN IPv4 address found":               "未找到可用的局域网 IPv4 地址",
+	"The mixed proxy port is unavailable":            "无法获取混合代理端口",
+	"Cannot read the LAN proxy address: %v":          "无法读取局域网代理地址：%v",
+	"Run on another device after starting the proxy": "启动代理后在局域网设备上运行",
+	"Run on another device on the LAN":               "在局域网设备上运行",
 }

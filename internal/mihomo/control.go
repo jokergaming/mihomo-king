@@ -2,7 +2,9 @@ package mihomo
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"time"
 
 	"mihomo-king/internal/api"
 	"mihomo-king/internal/config"
@@ -27,6 +29,50 @@ func Reload(s *config.Settings) error {
 		}
 	}
 	return nil
+}
+
+// SetLANProxy persists the listener setting after applying it to a live core.
+func SetLANProxy(s *config.Settings, enable bool) error {
+	next := *s
+	next.AllowLAN = new(enable)
+	running, _ := Running(s)
+	if running {
+		if err := CheckActive(&next); err != nil {
+			return err
+		}
+		if err := reloadLANProxy(&next); err != nil {
+			return restoreLANProxy(s, err)
+		}
+	}
+	if err := next.Save(); err != nil {
+		err = fmt.Errorf("save LAN proxy setting: %w", err)
+		if running {
+			return restoreLANProxy(s, err)
+		}
+		return err
+	}
+	s.AllowLAN = next.AllowLAN
+	return nil
+}
+
+func reloadLANProxy(s *config.Settings) error {
+	if err := Reload(s); err != nil {
+		return err
+	}
+	return waitPort(s.MixedPort, 5*time.Second)
+}
+
+func restoreLANProxy(s *config.Settings, err error) error {
+	var restoreErr error
+	if running, _ := Running(s); running {
+		restoreErr = reloadLANProxy(s)
+	} else {
+		restoreErr = Start(s)
+	}
+	if restoreErr != nil {
+		return errors.Join(err, fmt.Errorf("restore previous LAN proxy setting: %w", restoreErr))
+	}
+	return err
 }
 
 // SetChain validates and applies a chain before persisting it. If applying or
