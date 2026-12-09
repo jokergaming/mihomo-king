@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -186,12 +187,29 @@ func (s *Settings) Save() error {
 	return fileutil.WritePrivate(filepath.Join(s.appDir, "settings.yaml"), data)
 }
 
+// ReadSaved reads the persisted settings without applying defaults or writing back.
+func (s *Settings) ReadSaved() (*Settings, error) {
+	path := filepath.Join(s.appDir, "settings.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	saved := &Settings{appDir: s.appDir}
+	if err := yaml.Unmarshal(data, saved); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return saved, nil
+}
+
 // Path helpers.
 func (s *Settings) AppDir() string          { return s.appDir }
 func (s *Settings) SubsDir() string         { return filepath.Join(s.appDir, "subscriptions") }
 func (s *Settings) SubPath(n string) string { return filepath.Join(s.SubsDir(), n+".yaml") }
-func (s *Settings) PidFile() string         { return filepath.Join(s.appDir, s.Tool()+".pid") }
-func (s *Settings) LogFile() string         { return filepath.Join(s.appDir, s.Tool()+".log") }
+func (s *Settings) SubHistoryDir(n string) string {
+	return filepath.Join(s.appDir, "subscription-history", n)
+}
+func (s *Settings) PidFile() string { return filepath.Join(s.appDir, s.Tool()+".pid") }
+func (s *Settings) LogFile() string { return filepath.Join(s.appDir, s.Tool()+".log") }
 func (s *Settings) ConfigPath() string {
 	switch s.Tool() {
 	case ToolSingBox:
@@ -320,6 +338,9 @@ func (s *Settings) EditSub(oldName, name, source string, isFile bool) (bool, err
 	if err := ValidateSubName(name); err != nil {
 		return false, err
 	}
+	if err := ValidateSubName(oldName); err != nil {
+		return false, err
+	}
 	if strings.TrimSpace(source) == "" {
 		return false, fmt.Errorf("source required")
 	}
@@ -327,14 +348,14 @@ func (s *Settings) EditSub(oldName, name, source string, isFile bool) (bool, err
 	if sub == nil {
 		return false, fmt.Errorf("subscription %q no longer exists", oldName)
 	}
+	lock, err := fileutil.LockDir(s.AppDir())
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
 	if name != oldName {
 		if other, _ := s.FindSub(name); other != nil {
 			return false, fmt.Errorf("subscription %q already exists", name)
-		}
-		if _, err := os.Lstat(s.SubPath(name)); err == nil {
-			return false, fmt.Errorf("cached subscription %q already exists", name)
-		} else if !os.IsNotExist(err) {
-			return false, err
 		}
 	}
 	old := *sub
@@ -354,11 +375,11 @@ func (s *Settings) EditSub(oldName, name, source string, isFile bool) (bool, err
 	}
 	updated.NeedsUpdate = old.NeedsUpdate || changed
 
-	renamed := false
+	var moves []subPathMove
 	if name != oldName {
-		if err := os.Rename(s.SubPath(oldName), s.SubPath(name)); err == nil {
-			renamed = true
-		} else if !os.IsNotExist(err) {
+		var err error
+		moves, err = s.moveSubFiles(oldName, name)
+		if err != nil {
 			return false, err
 		}
 	}
@@ -375,14 +396,40 @@ func (s *Settings) EditSub(oldName, name, source string, isFile bool) (bool, err
 		if s.Active == name && oldName != name {
 			s.Active = oldName
 		}
-		if renamed {
-			if restoreErr := os.Rename(s.SubPath(name), s.SubPath(oldName)); restoreErr != nil {
-				return false, fmt.Errorf("save settings: %w; restore cache: %v", err, restoreErr)
-			}
-		}
-		return false, err
+		return false, undoSubMoves(moves, err)
 	}
 	return changed, nil
+}
+
+type subPathMove struct{ from, to string }
+
+func (s *Settings) moveSubFiles(oldName, name string) ([]subPathMove, error) {
+	var moved []subPathMove
+	for _, move := range []subPathMove{
+		{s.SubPath(oldName), s.SubPath(name)},
+		{s.SubHistoryDir(oldName), s.SubHistoryDir(name)},
+	} {
+		if _, err := os.Lstat(move.to); err == nil {
+			return nil, undoSubMoves(moved, fmt.Errorf("subscription destination already exists: %s", move.to))
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, undoSubMoves(moved, err)
+		}
+		if err := os.Rename(move.from, move.to); err == nil {
+			moved = append(moved, move)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, undoSubMoves(moved, err)
+		}
+	}
+	return moved, nil
+}
+
+func undoSubMoves(moved []subPathMove, err error) error {
+	for _, move := range slices.Backward(moved) {
+		if restoreErr := os.Rename(move.to, move.from); restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("restore subscription files: %w", restoreErr))
+		}
+	}
+	return err
 }
 
 func (s *Settings) FindLocalNode(name string) (*LocalNode, int) {

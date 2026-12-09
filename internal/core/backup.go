@@ -14,6 +14,7 @@ import (
 
 	"mihomo-king/internal/config"
 	"mihomo-king/internal/corebin"
+	"mihomo-king/internal/fileutil"
 	"mihomo-king/internal/mihomo"
 )
 
@@ -73,15 +74,7 @@ func BackupDir(s *config.Settings, tool, channel string) (string, error) {
 }
 
 func lockInstallDir(dir string) (*os.File, error) {
-	lock, err := os.Open(dir)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		lock.Close()
-		return nil, fmt.Errorf("lock %s: %w", dir, err)
-	}
-	return lock, nil
+	return fileutil.LockDir(dir)
 }
 
 func backupNames(dir string) ([]string, error) {

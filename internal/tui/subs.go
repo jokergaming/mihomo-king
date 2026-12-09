@@ -18,6 +18,9 @@ func (m Model) updateSubs(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.settingsSaveBusy || m.subBusy {
 		return m, nil
 	}
+	if m.historyName != "" {
+		return m.updateSubHistory(msg)
+	}
 	if m.updatePrompt != "" {
 		return m.updateSourcePrompt(msg)
 	}
@@ -142,6 +145,8 @@ func (m Model) updateSubs(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.openEditForm()
 		case "u":
 			return m.updateSelectedSub()
+		case "h":
+			return m.openSubHistory(sel.id)
 		case "d":
 			return m.deleteSelectedSub()
 		case "enter":
@@ -278,7 +283,7 @@ func (m Model) updateSourcePrompt(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "y", "Y":
 		name := m.updatePrompt
 		m.updatePrompt = ""
-		return m.updateSubByName(name)
+		return m.beginSubPreview(name, "")
 	case "n", "N", "esc":
 		m.updatePrompt = ""
 		m.setStatus("current content kept; update pending")
@@ -365,6 +370,9 @@ func (m Model) updateAddForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.addForm = addNone
+			if sub, _ := m.settings.FindSub(name); sub != nil {
+				return m.beginSubPreview(name, rawURL)
+			}
 			if subscription.IsLocalPath(rawURL) {
 				m.setStatus("importing %s…", name)
 				return m.runSubOperation(importFileCmd(name, rawURL, m.settings.SubPath(name), m.subFolder))
@@ -401,6 +409,9 @@ func (m Model) fileFormEnter() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.addForm = addNone
+	if sub, _ := m.settings.FindSub(name); sub != nil {
+		return m.beginSubPreview(name, rawPath)
+	}
 	m.setStatus("importing %s…", name)
 	return m.runSubOperation(importFileCmd(name, rawPath, m.settings.SubPath(name), m.subFolder))
 }
@@ -415,24 +426,13 @@ func (m Model) updateSelectedSub() (tea.Model, tea.Cmd) {
 		m.setErr("local node %s has no remote update", localName)
 		return m, nil
 	}
-	return m.updateSubByName(sel.id)
+	return m.beginSubPreview(sel.id, "")
 }
 
-func (m Model) updateSubByName(name string) (tea.Model, tea.Cmd) {
-	if m.coreBusy {
-		m.setStatus("core operation in progress…")
-		return m, nil
-	}
-	sub, _ := m.settings.FindSub(name)
-	if sub == nil {
-		return m, nil
-	}
-	if err := config.ValidateSubName(sub.Name); err != nil {
-		m.setError(err)
-		return m, nil
-	}
-	m.setStatus("updating %s…", sub.Name)
-	return m.runSubOperation(refreshSubCmd(*m.settings, name))
+type subDeletedMsg struct {
+	name    string
+	deleted bool
+	err     error
 }
 
 func (m Model) deleteSelectedSub() (tea.Model, tea.Cmd) {
@@ -452,18 +452,12 @@ func (m Model) deleteSelectedSub() (tea.Model, tea.Cmd) {
 		m.setStatus("deleted local node %s", localName)
 		return m.runSubOperation(reloadRuntimeConfigCmd(m.settings, message("local node deleted")))
 	}
-	if err := os.Remove(m.settings.SubPath(sel.id)); err != nil && !os.IsNotExist(err) {
-		m.setErr("delete %s: %v", sel.id, err)
-		return m, nil
-	}
-	m.settings.RemoveSub(sel.id)
-	if err := m.settings.Save(); err != nil {
-		m.setError(err)
-	} else {
-		m.setStatus("deleted %s", sel.id)
-	}
-	m.reloadSubs()
-	return m, nil
+	settings := *m.settings
+	return m.runSubOperation(func() tea.Msg {
+		err := subscription.Delete(&settings, sel.id)
+		sub, _ := settings.FindSub(sel.id)
+		return subDeletedMsg{name: sel.id, deleted: sub == nil, err: err}
+	})
 }
 
 func (m Model) activateSelectedSub() (tea.Model, tea.Cmd) {
@@ -483,6 +477,11 @@ func (m Model) activateSelectedSub() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) viewSubs() string {
+	if m.historyName != "" {
+		history := m.historyList
+		history.Title = m.tr("Subscription history · %s", m.historyName)
+		return m.listView(history)
+	}
 	if m.updatePrompt != "" {
 		return titleStyle.Render(m.tr("Update subscription now?")) + "\n\n" +
 			"  " + m.updatePrompt + "\n\n" +

@@ -16,27 +16,34 @@ type diagnosticsMsg []mihomo.Diagnostic
 type report struct {
 	title   text
 	pending text
+	help    text
 	lines   []text
 	offset  int
 }
 
 func (m Model) reportViewport() viewport.Model {
+	wrap := func(line string) string {
+		if m.width > 4 {
+			return ansi.Wrap(line, m.width-4, "")
+		}
+		return line
+	}
 	var body strings.Builder
-	body.WriteString(titleStyle.Render(m.render(m.report.title)) + "\n")
+	body.WriteString(titleStyle.Render(wrap(m.render(m.report.title))) + "\n")
 	help := m.tr("↑/↓ scroll · ctrl+l language")
 	if m.report.pending.key == "" {
-		help += " · " + m.tr("esc back")
+		if m.report.help.key != "" {
+			help += " · " + m.render(m.report.help)
+		} else {
+			help += " · " + m.tr("esc back")
+		}
 	}
-	body.WriteString(dimStyle.Render(help) + "\n")
+	body.WriteString(dimStyle.Render(wrap(help)) + "\n")
 	if m.report.pending.key != "" {
-		body.WriteString("\n" + m.render(m.report.pending) + "\n")
+		body.WriteString("\n" + wrap(m.render(m.report.pending)) + "\n")
 	}
 	for _, row := range m.report.lines {
-		line := m.render(row)
-		if m.width > 4 {
-			line = ansi.Wrap(line, m.width-4, "")
-		}
-		body.WriteString("\n" + line)
+		body.WriteString("\n" + wrap(m.render(row)))
 	}
 	page := appStyle.Render(body.String())
 	width, height := lipgloss.Size(page)
@@ -55,9 +62,15 @@ func (m Model) reportViewport() viewport.Model {
 func (m Model) updateReport(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok {
 		switch k.String() {
+		case "enter":
+			if m.report.pending.key == "" && len(m.subPreviews) > 0 {
+				return m.saveSubPreviews()
+			}
 		case "esc":
 			if m.report.pending.key == "" {
 				m.report = report{}
+				m.subBatch = false
+				m.subPreviews = nil
 			}
 		case "q":
 			return m, tea.Quit

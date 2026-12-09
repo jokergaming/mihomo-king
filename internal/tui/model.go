@@ -102,7 +102,11 @@ type Model struct {
 	editStage       int
 	updatePrompt    string
 	subBusy         bool
-	subUpdateQueue  []string
+	subBatch        bool
+	subQueue        []string
+	subPreviews     []subPreview
+	historyName     string
+	historyList     list.Model
 	nameInput       textinput.Model
 	urlInput        textinput.Model // url, node link or file path
 
@@ -239,6 +243,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			bodyH = 3
 		}
 		m.subs.SetSize(msg.Width-4, bodyH)
+		if m.historyName != "" {
+			m.historyList.SetSize(max(1, msg.Width-4), bodyH)
+		}
 		m.nodes.SetSize(msg.Width-4, max(3, bodyH-2))
 		m.resizeSettingsList()
 		return m, nil
@@ -467,8 +474,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.subBusy = false
 		return m.Update(msg.result)
 
-	case subRefreshedMsg:
-		return m.finishSubRefresh(msg)
+	case subPreview:
+		return m.showSubPreview(msg)
+
+	case subSavedMsg:
+		return m.finishSubSave(msg)
+
+	case subHistoryMsg:
+		return m.showSubHistory(msg)
+
+	case subDeletedMsg:
+		if msg.err != nil {
+			m.setErr("delete %s: %v", msg.name, subChangeError(msg.err))
+		} else {
+			m.setStatus("deleted %s", msg.name)
+		}
+		if msg.deleted {
+			m.settings.RemoveSub(msg.name)
+			delete(m.checkedSubs, msg.name)
+		}
+		m.reloadSubs()
+		return m, nil
 
 	case diagnosticsMsg:
 		m.report.pending = text{}
@@ -738,6 +764,8 @@ func (m Model) screenHelp() string {
 	switch m.screen {
 	case screenSubs:
 		switch {
+		case m.historyName != "":
+			return m.tr("↑/↓ choose · enter preview rollback · esc back")
 		case m.sortSubs:
 			return m.tr("↑/↓ choose · enter save · esc cancel")
 		case len(m.movingSubs) > 0:
@@ -756,11 +784,11 @@ func (m Model) screenHelp() string {
 		if m.subs.FilterState() == list.Filtering {
 			return m.tr("type to filter · enter apply · esc cancel")
 		}
-		help := m.tr("U update selected") + " · " + m.tr("space select · ctrl+a all · m move · t view · s sort · K/J reorder · f new group · / filter")
+		help := m.tr("U preview selected") + " · " + m.tr("space select · ctrl+a all · m move · t view · s sort · K/J reorder · f new group · / filter")
 		if m.subTree() {
 			help += " · " + m.tr("←/→ collapse/expand")
 		}
-		return help + "\n" + m.tr("a add · i import · n node · e edit · u update · d delete · enter open")
+		return help + "\n" + m.tr("a add · i import · n node · e edit · u preview update · h history · d delete · enter open")
 	case screenNodes:
 		if m.editingTestURL {
 			return m.tr("enter save url · esc cancel")

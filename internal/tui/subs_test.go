@@ -180,6 +180,14 @@ func TestEditSubscriptionUpdateNowClearsPendingMarker(t *testing.T) {
 		t.Fatal("update confirmation did not start download")
 	}
 	m, _ = press(m, cmd())
+	if !m.settings.Subscriptions[0].NeedsUpdate || !strings.Contains(m.View(), "Subscription change preview") {
+		t.Fatal("the update saved before showing a preview")
+	}
+	m, cmd = press(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("preview confirmation did not save")
+	}
+	m, _ = press(m, cmd())
 	if m.settings.Subscriptions[0].NeedsUpdate {
 		t.Fatal("successful update left pending marker")
 	}

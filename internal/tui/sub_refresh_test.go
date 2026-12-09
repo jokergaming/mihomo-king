@@ -42,23 +42,41 @@ func TestBatchSubRefreshKeepsFailuresSelectedAndCached(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := m.settings.Save(); err != nil {
+		t.Fatal(err)
+	}
 	m.checkedSubs = map[string]bool{"broken": true, "import": true, "empty": true, localRowPrefix + "local": true}
 	m.reloadSubs()
 
 	m, cmd := press(m, keyRunes("U"))
-	if cmd == nil || !strings.Contains(m.View(), "Updating broken") {
+	if cmd == nil || !strings.Contains(m.View(), "Reading subscription broken") {
 		t.Fatal("batch did not start with a progress report")
 	}
-	for range 3 {
+	for attempt := range 3 {
 		if cmd == nil {
 			t.Fatal("batch stopped before all subscriptions were attempted")
 		}
 		m, cmd = press(m, cmd())
+		if attempt == 1 {
+			_, early := press(m, tea.KeyMsg{Type: tea.KeyEnter})
+			if early != nil {
+				t.Fatal("batch allowed saving before all previews completed")
+			}
+		}
 	}
 	if cmd != nil || m.report.pending.key != "" {
-		t.Fatal("batch did not finish")
+		t.Fatal("batch preview did not finish")
 	}
-	for _, want := range []string{"Failed to update broken", "updated import", "Skipped empty", "Skipped local"} {
+	cached, err := os.ReadFile(m.settings.SubPath("import"))
+	if err != nil || string(cached) != "cached" {
+		t.Fatalf("preview wrote the cache: %q, %v", cached, err)
+	}
+	m, cmd = press(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("batch confirmation did not save")
+	}
+	m, _ = press(m, cmd())
+	for _, want := range []string{"Failed to preview broken", "updated import", "Skipped empty", "Skipped local"} {
 		if !strings.Contains(m.View(), want) {
 			t.Errorf("report missing %q", want)
 		}

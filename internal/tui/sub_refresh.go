@@ -1,6 +1,12 @@
 package tui
 
 import (
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"mihomo-king/internal/config"
@@ -14,23 +20,38 @@ func (m Model) runSubOperation(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	return m, func() tea.Msg { return subOperationMsg{result: cmd()} }
 }
 
-type subRefreshedMsg struct {
-	name string
-	sub  config.Subscription
-	note text
-	err  error
+type subPreview struct {
+	name   string
+	change *subscription.Change
+	err    error
 }
 
-func refreshSubCmd(settings config.Settings, name string) tea.Cmd {
-	return func() tea.Msg {
-		res, err := subscription.Refresh(&settings, name)
-		if err != nil {
-			return subRefreshedMsg{name: name, err: err}
-		}
-		sub, _ := settings.FindSub(name)
-		note := fetchedNote(message("updated %s", name), res)
-		return subRefreshedMsg{name: name, sub: *sub, note: note}
+type subSavedMsg struct {
+	subs  []config.Subscription
+	lines []text
+	err   error
+}
+
+func (m Model) beginSubPreview(name, source string) (tea.Model, tea.Cmd) {
+	if m.coreBusy {
+		m.setStatus("core operation in progress…")
+		return m, nil
 	}
+	m.report = report{
+		title:   message("Subscription change preview · %s", name),
+		pending: message("Reading subscription %s…", name),
+	}
+	settings := *m.settings
+	return m.runSubOperation(func() tea.Msg {
+		var change *subscription.Change
+		var err error
+		if source != "" {
+			change, err = subscription.PrepareReplacement(&settings, name, source)
+		} else {
+			change, err = subscription.PrepareRefresh(&settings, name)
+		}
+		return subPreview{name: name, change: change, err: err}
+	})
 }
 
 func (m Model) beginBatchSubRefresh() (tea.Model, tea.Cmd) {
@@ -38,10 +59,11 @@ func (m Model) beginBatchSubRefresh() (tea.Model, tea.Cmd) {
 		m.setErr("select subscriptions with Space before pressing U")
 		return m, nil
 	}
+	m.subBatch = true
 	m.report = report{title: message("Batch subscription update")}
 	for _, sub := range m.settings.Subscriptions {
 		if m.checkedSubs[sub.Name] {
-			m.subUpdateQueue = append(m.subUpdateQueue, sub.Name)
+			m.subQueue = append(m.subQueue, sub.Name)
 		}
 	}
 	for _, node := range m.settings.LocalNodes {
@@ -49,47 +71,232 @@ func (m Model) beginBatchSubRefresh() (tea.Model, tea.Cmd) {
 			m.report.lines = append(m.report.lines, message("Skipped %s (individual local node)", node.Name))
 		}
 	}
-	return m.nextBatchSubRefresh()
+	return m.nextSubPreview()
 }
 
-func (m Model) nextBatchSubRefresh() (tea.Model, tea.Cmd) {
-	if len(m.subUpdateQueue) == 0 {
-		m.report.pending = text{}
-		m.report.offset = 0
+func (m Model) nextSubPreview() (tea.Model, tea.Cmd) {
+	if len(m.subQueue) == 0 {
 		return m, nil
 	}
-	name := m.subUpdateQueue[0]
-	m.report.pending = message("Updating %s (%d remaining)…", name, len(m.subUpdateQueue))
-	return m, refreshSubCmd(*m.settings, name)
+	name := m.subQueue[0]
+	m.report.pending = message("Reading subscription %s (%d remaining)…", name, len(m.subQueue))
+	m.subQueue = m.subQueue[1:]
+	settings := *m.settings
+	return m.runSubOperation(func() tea.Msg {
+		change, err := subscription.PrepareRefresh(&settings, name)
+		return subPreview{name: name, change: change, err: err}
+	})
 }
 
-func (m Model) finishSubRefresh(msg subRefreshedMsg) (tea.Model, tea.Cmd) {
-	batch := len(m.subUpdateQueue) > 0
-	if msg.err == nil {
-		selected, _ := m.subs.SelectedItem().(item)
-		m.settings.UpsertSub(msg.sub)
-		if batch && !msg.sub.NoNodes {
-			delete(m.checkedSubs, msg.name)
+func (m Model) showSubPreview(preview subPreview) (tea.Model, tea.Cmd) {
+	m.report.pending = text{}
+	if preview.err != nil {
+		m.report.lines = append(m.report.lines, message("Failed to preview %s (%s)", preview.name, subChangeError(preview.err)))
+	} else {
+		change := preview.change
+		if m.subBatch {
+			m.report.lines = append(m.report.lines, message("%s", preview.name))
 		}
-		m.reloadSubs()
-		m.focusSub(selected.id)
-	}
-	if !batch {
-		if msg.err != nil {
-			m.setError(msg.err)
+		if change.SourceChanged() {
+			m.report.lines = append(m.report.lines, message("Subscription source changed."))
+		}
+		if change.Result().NoNodes {
+			m.report.lines = append(m.report.lines, message("Provider returned no usable nodes. Saving retains the cached configuration."))
 		} else {
-			m.setTextStatus(msg.note)
+			m.report.lines = append(m.report.lines, diffLines(change.Diff())...)
 		}
+		m.subPreviews = append(m.subPreviews, preview)
+	}
+	if len(m.subQueue) > 0 {
+		return m.nextSubPreview()
+	}
+	if len(m.subPreviews) > 0 {
+		m.report.help = message("enter save to cache · esc cancel")
+	}
+	return m, nil
+}
+
+func (m Model) saveSubPreviews() (tea.Model, tea.Cmd) {
+	previews := m.subPreviews
+	m.subPreviews = nil
+	m.report.help = text{}
+	m.report.pending = message("Saving subscription changes…")
+	settings := *m.settings
+	batch, restore := m.subBatch, m.historyName != ""
+	return m.runSubOperation(func() tea.Msg {
+		var result subSavedMsg
+		for _, preview := range previews {
+			name := preview.name
+			if err := preview.change.Save(&settings); err != nil {
+				if !batch {
+					result.err = err
+				}
+				result.lines = append(result.lines, message("Failed to save %s (%s)", name, subChangeError(err)))
+				continue
+			}
+			sub, _ := settings.FindSub(name)
+			result.subs = append(result.subs, *sub)
+			switch {
+			case restore:
+				result.lines = append(result.lines, message("Restored %s · Enter in subscriptions to apply", name))
+			case sub.NoNodes && batch:
+				result.lines = append(result.lines, message("Skipped %s (provider returned no usable nodes)", name))
+			default:
+				result.lines = append(result.lines, fetchedNote(message("updated %s", name), preview.change.Result()))
+			}
+		}
+		return result
+	})
+}
+
+func (m Model) finishSubSave(msg subSavedMsg) (tea.Model, tea.Cmd) {
+	selected, _ := m.subs.SelectedItem().(item)
+	for _, sub := range msg.subs {
+		m.settings.UpsertSub(sub)
+		if m.subBatch && !sub.NoNodes {
+			delete(m.checkedSubs, sub.Name)
+		}
+	}
+	m.reloadSubs()
+	m.focusSub(selected.id)
+	if !m.subBatch && msg.err == nil {
+		m.report = report{}
+		m.historyName = ""
+		m.setTextStatus(msg.lines[0])
 		return m, nil
 	}
-	line := msg.note
+	m.report.pending = text{}
+	m.report.offset = 0
+	results := append([]text{message("Save results")}, msg.lines...)
+	m.report.lines = append(results, m.report.lines...)
+	return m, nil
+}
+
+func diffLines(diff subscription.Diff) []text {
+	switch {
+	case diff.Unreadable:
+		return []text{message("The cached configuration could not be read for comparison.")}
+	case !diff.Changed:
+		return []text{message("Configuration content is unchanged.")}
+	}
+	var lines []text
+	for _, section := range diff.Sections {
+		label := message(section.Key)
+		if section.Key == "rules" {
+			lines = append(lines, message("Rules changed (%d → %d · +%d / −%d)", section.Before, section.After, section.RulesAdded, section.RulesRemoved))
+			if section.Reordered {
+				lines = append(lines, message("Order changed"))
+			}
+			continue
+		}
+		lines = append(lines, message("%s · +%d / −%d / ~%d", label, len(section.Added), len(section.Removed), len(section.Changed)))
+		for _, entry := range []struct {
+			sign  string
+			names []string
+		}{{"+", section.Added}, {"−", section.Removed}, {"~", section.Changed}} {
+			if len(entry.names) > 0 {
+				lines = append(lines, message("%s %s", entry.sign, previewNames(entry.names)))
+			}
+		}
+		if section.Reordered {
+			lines = append(lines, message("Order changed"))
+		} else if len(section.Added)+len(section.Removed)+len(section.Changed) == 0 {
+			lines = append(lines, message("Section contents changed"))
+		}
+	}
+	if len(diff.Other) > 0 {
+		lines = append(lines, message("Other configuration keys changed · %s", previewNames(diff.Other)))
+	}
+	return lines
+}
+
+func previewNames(names []string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ' '
+		}
+		return r
+	}, strings.Join(names, ", "))
+}
+
+type subHistoryMsg struct {
+	name     string
+	versions []time.Time
+	err      error
+}
+
+func (m Model) openSubHistory(name string) (tea.Model, tea.Cmd) {
+	if sub, _ := m.settings.FindSub(name); sub == nil {
+		return m, nil
+	}
+	m.setStatus("Loading subscription history…")
+	settings := *m.settings
+	return m.runSubOperation(func() tea.Msg {
+		versions, err := subscription.History(&settings, name)
+		return subHistoryMsg{name: name, versions: versions, err: err}
+	})
+}
+
+func (m Model) showSubHistory(msg subHistoryMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case msg.err != nil:
-		line = message("Failed to update %s (%s)", msg.name, errorText(msg.err))
-	case msg.sub.NoNodes:
-		line = message("Skipped %s (provider returned no usable nodes)", msg.name)
+		m.setError(msg.err)
+	case len(msg.versions) == 0:
+		m.setStatus("No saved versions for %s", msg.name)
+	default:
+		m.historyName = msg.name
+		m.historyList = newList("")
+		m.historyList.SetFilteringEnabled(false)
+		m.historyList.SetSize(max(1, m.width-4), max(3, m.height-8))
+		rows := make([]list.Item, 0, len(msg.versions))
+		for _, version := range msg.versions {
+			rows = append(rows, item{id: version.Format(time.RFC3339Nano), title: version.Local().Format("2006-01-02 15:04:05.000")})
+		}
+		m.historyList.SetItems(rows)
+		m.setStatus("")
 	}
-	m.report.lines = append(m.report.lines, line)
-	m.subUpdateQueue = m.subUpdateQueue[1:]
-	return m.nextBatchSubRefresh()
+	return m, nil
+}
+
+func (m Model) updateSubHistory(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if k, ok := msg.(tea.KeyMsg); ok {
+		switch k.String() {
+		case "esc", "backspace":
+			m.historyName = ""
+			return m, nil
+		case "enter":
+			if m.coreBusy {
+				m.setStatus("core operation in progress…")
+				return m, nil
+			}
+			row, ok := m.historyList.SelectedItem().(item)
+			if !ok {
+				return m, nil
+			}
+			version, err := time.Parse(time.RFC3339Nano, row.id)
+			if err != nil {
+				m.setError(err)
+				return m, nil
+			}
+			name, settings := m.historyName, *m.settings
+			m.report = report{
+				title:   message("Rollback preview · %s · %s", name, row.title),
+				pending: message("Reading subscription version…"),
+			}
+			return m.runSubOperation(func() tea.Msg {
+				change, err := subscription.PrepareRollback(&settings, name, version)
+				return subPreview{name: name, change: change, err: err}
+			})
+		}
+	}
+	var cmd tea.Cmd
+	m.historyList, cmd = m.historyList.Update(msg)
+	return m, cmd
+}
+
+func subChangeError(err error) text {
+	if errors.Is(err, subscription.ErrStaleChange) {
+		return message(subscription.ErrStaleChange.Error())
+	}
+	return errorText(err)
 }
