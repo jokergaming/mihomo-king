@@ -57,6 +57,7 @@ type Model struct {
 	status    text // transient status / error line
 	statusErr bool
 	gPending  bool
+	report    report
 
 	// dashboard (live state)
 	running               bool
@@ -100,6 +101,8 @@ type Model struct {
 	editLocal       bool
 	editStage       int
 	updatePrompt    string
+	subBusy         bool
+	subUpdateQueue  []string
 	nameInput       textinput.Model
 	urlInput        textinput.Model // url, node link or file path
 
@@ -460,6 +463,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.reloadSubs()
 		return m, refreshStatusCmd(m.settings)
 
+	case subOperationMsg:
+		m.subBusy = false
+		return m.Update(msg.result)
+
+	case subRefreshedMsg:
+		return m.finishSubRefresh(msg)
+
+	case diagnosticsMsg:
+		m.report.pending = text{}
+		for _, check := range msg {
+			m.report.lines = append(m.report.lines, message("[%s] %s: %s",
+				message(string(check.Status)), message(check.Label), message(check.Detail, check.Args...)))
+		}
+		return m, nil
+
 	case subDownloadedMsg:
 		if msg.err != nil {
 			m.setError(msg.err)
@@ -555,6 +573,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.report.title.key != "" {
+		return m.updateReport(msg)
+	}
 	switch m.screen {
 	case screenSubs:
 		return m.updateSubs(msg)
@@ -663,6 +684,9 @@ func (m Model) switchScreen(s screen) (Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
+	if m.report.title.key != "" {
+		return m.withCoreUpdateNotice(m.reportViewport().View())
+	}
 	var page string
 	switch m.screen {
 	case screenSubs:
@@ -732,11 +756,11 @@ func (m Model) screenHelp() string {
 		if m.subs.FilterState() == list.Filtering {
 			return m.tr("type to filter · enter apply · esc cancel")
 		}
-		help := m.tr("space select · ctrl+a all · m move · t view · s sort · K/J reorder · f new group · / filter")
+		help := m.tr("U update selected") + " · " + m.tr("space select · ctrl+a all · m move · t view · s sort · K/J reorder · f new group · / filter")
 		if m.subTree() {
 			help += " · " + m.tr("←/→ collapse/expand")
 		}
-		return help + " · " + m.tr("a add · i import · n node · e edit · u update · d delete · enter open")
+		return help + "\n" + m.tr("a add · i import · n node · e edit · u update · d delete · enter open")
 	case screenNodes:
 		if m.editingTestURL {
 			return m.tr("enter save url · esc cancel")
@@ -787,7 +811,7 @@ func (m Model) screenHelp() string {
 		case tunAskPassword:
 			return m.tr("enter confirm · esc cancel")
 		}
-		return m.tr("s start · x stop · R restart · t toggle tun · r refresh · tab/2/3/4 switch · q quit")
+		return m.tr("d diagnose") + " · " + m.tr("s start · x stop · R restart · t toggle tun · r refresh · tab/2/3/4 switch · q quit")
 	}
 }
 

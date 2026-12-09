@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -115,16 +114,21 @@ pass --apply to also load it when the active subscription was updated.`,
 			out := cmd.OutOrStdout()
 			var failed []string
 			for _, name := range names {
-				note, err := updateSub(s, name)
+				res, err := subscription.Refresh(s, name)
 				if err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "%s: %v\n", name, err)
 					failed = append(failed, name)
 					continue
 				}
+				sub, _ := s.FindSub(name)
+				note := "updated"
+				if summary := res.Summary(); summary != "" {
+					note += " · " + summary
+				}
+				if info := subscription.FormatUserInfo(sub.UserInfo); info != "" {
+					note += " · " + info
+				}
 				fmt.Fprintf(out, "%s: %s\n", name, note)
-			}
-			if err := s.Save(); err != nil {
-				return err
 			}
 			if slices.Contains(names, s.Active) && !slices.Contains(failed, s.Active) {
 				if active, _ := s.FindSub(s.Active); active != nil && active.NoNodes {
@@ -147,48 +151,6 @@ pass --apply to also load it when the active subscription was updated.`,
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "update every subscription")
 	cmd.Flags().BoolVar(&apply, "apply", false, "load the active subscription after updating it")
 	return cmd
-}
-
-// updateSub re-fetches one subscription and records it in s (unsaved).
-func updateSub(s *config.Settings, name string) (string, error) {
-	sub, _ := s.FindSub(name)
-	if sub == nil {
-		return "", fmt.Errorf("no such subscription")
-	}
-	if err := config.ValidateSubName(sub.Name); err != nil {
-		return "", err
-	}
-	var res *subscription.Result
-	var err error
-	if sub.Path != "" {
-		res, err = subscription.ReadFile(sub.Path)
-	} else {
-		res, err = subscription.Download(sub.URL)
-	}
-	if err != nil {
-		return "", err
-	}
-	if err := subscription.Store(s.SubPath(sub.Name), res); err != nil {
-		return "", err
-	}
-	updated := *sub
-	updated.UpdatedAt = time.Now().Format("2006-01-02 15:04")
-	updated.NoNodes = res.NoNodes
-	if !res.NoNodes {
-		updated.NeedsUpdate = false
-	}
-	if sub.Path == "" {
-		updated.UserInfo = res.UserInfo
-	}
-	s.UpsertSub(updated)
-	note := "updated"
-	if summary := res.Summary(); summary != "" {
-		note += " · " + summary
-	}
-	if info := subscription.FormatUserInfo(updated.UserInfo); info != "" {
-		note += " · " + info
-	}
-	return note, nil
 }
 
 func tunCmd() *cobra.Command {

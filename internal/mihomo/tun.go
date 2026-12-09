@@ -25,7 +25,7 @@ func CheckTunPrivileges(s *config.Settings) error {
 	if err := s.ValidateTunDevice(); err != nil {
 		return err
 	}
-	if running, pid := Running(s); running {
+	if running, pid := trackedProcess(s); running {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		out, err := exec.CommandContext(ctx, "ps", "-p", strconv.Itoa(pid), "-o", "uid=").Output()

@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"mihomo-king/internal/config"
+	"mihomo-king/internal/fileutil"
 )
 
 // userAgent makes providers serve Clash-format YAML rather than a raw node list.
@@ -181,10 +182,7 @@ func Store(path string, res *Result) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, res.Body, 0o600); err != nil {
-		return err
-	}
-	return os.Chmod(path, 0o600)
+	return fileutil.WritePrivate(path, res.Body)
 }
 
 // Parse normalizes a subscription body to Clash/mihomo YAML. It accepts a

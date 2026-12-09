@@ -21,12 +21,16 @@ func (m Model) updateDashboard(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.coreBusy {
 		switch k.String() {
-		case "s", "x", "R", "t":
+		case "s", "x", "R", "t", "d":
 			m.setStatus("core operation in progress…")
 			return m, nil
 		}
 	}
 	switch k.String() {
+	case "d":
+		m.report = report{title: message("%s diagnostics", m.settings.ToolLabel()), pending: message("Running diagnostic checks…")}
+		settings := *m.settings
+		return m, func() tea.Msg { return diagnosticsMsg(mihomo.Diagnose(&settings)) }
 	case "s":
 		if m.running {
 			m.setStatus("already running")

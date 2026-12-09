@@ -16,6 +16,8 @@ import (
 	"unicode"
 
 	"gopkg.in/yaml.v3"
+
+	"mihomo-king/internal/fileutil"
 )
 
 // Subscription is a stored subscription's metadata. Its YAML body lives on disk
@@ -181,7 +183,7 @@ func (s *Settings) Save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(s.appDir, "settings.yaml"), data, 0o600)
+	return fileutil.WritePrivate(filepath.Join(s.appDir, "settings.yaml"), data)
 }
 
 // Path helpers.

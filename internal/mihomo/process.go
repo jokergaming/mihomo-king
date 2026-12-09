@@ -35,15 +35,22 @@ func CoreVersion(s *config.Settings) string {
 
 // Running reports whether the tracked managed process is alive, with its PID.
 func Running(s *config.Settings) (bool, int) {
-	pid, err := readPID(s.PidFile())
-	if err != nil {
-		return false, 0
-	}
-	if !alive(pid) || !matchesBinary(pid, s.Binary()) {
-		_ = os.Remove(s.PidFile())
+	running, pid := trackedProcess(s)
+	if !running {
+		if pid > 0 {
+			_ = os.Remove(s.PidFile())
+		}
 		return false, 0
 	}
 	return true, pid
+}
+
+func trackedProcess(s *config.Settings) (bool, int) {
+	pid, err := readPID(s.PidFile())
+	if err != nil || pid <= 0 {
+		return false, 0
+	}
+	return alive(pid) && matchesBinary(pid, s.Binary()), pid
 }
 
 // Start writes the active config from the stored subscription and launches the
@@ -188,6 +195,9 @@ func CheckConfig(s *config.Settings, path string) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("config check timed out")
 	}
+	if strings.TrimSpace(string(out)) == "" {
+		return fmt.Errorf("run config check: %w", err)
+	}
 	msg := checkFailure(string(out))
 	if s.Tool() == config.ToolMihomo && strings.Contains(msg, "GeoSite.dat") {
 		msg += fmt.Sprintf(" (replace %s with MetaCubeX geosite.dat)", filepath.Join(s.RuntimeDir(), "GeoSite.dat"))
@@ -303,12 +313,7 @@ func TunDeviceUp(name string) bool {
 }
 
 func portBusy(port int) bool {
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-	if err != nil {
-		return true
-	}
-	_ = ln.Close()
-	return false
+	return probeListener(fmt.Sprintf("127.0.0.1:%d", port)) != nil
 }
 
 func waitPort(port int, timeout time.Duration) error {
@@ -326,13 +331,20 @@ func waitPort(port int, timeout time.Duration) error {
 }
 
 func controllerPortBusy(controller string) bool {
-	addr := strings.TrimPrefix(strings.TrimPrefix(controller, "https://"), "http://")
+	return probeListener(controllerAddress(controller)) != nil
+}
+
+func controllerAddress(controller string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(controller, "https://"), "http://")
+}
+
+func probeListener(addr string) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return true
+		return err
 	}
 	_ = ln.Close()
-	return false
+	return nil
 }
 
 // processEnv points xray at the shared geoip.dat. Xray has no config field or

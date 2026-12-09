@@ -15,7 +15,7 @@ import (
 )
 
 func (m Model) updateSubs(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if m.settingsSaveBusy {
+	if m.settingsSaveBusy || m.subBusy {
 		return m, nil
 	}
 	if m.updatePrompt != "" {
@@ -68,6 +68,12 @@ func (m Model) updateSubs(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "m":
 			return m.startSubMove(sel.id)
+		case "U":
+			if m.coreBusy {
+				m.setStatus("core operation in progress…")
+				return m, nil
+			}
+			return m.beginBatchSubRefresh()
 		case "s":
 			m.subFocus = sel.id
 			m.subReturnFilter = m.subs.FilterValue()
@@ -249,9 +255,9 @@ func (m Model) updateEditForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.editingSub = false
 			m.setStatus("saving %s…", name)
 			if m.editLocal {
-				return m, editLocalNodeCmd(m.settings, oldName, name, source)
+				return m.runSubOperation(editLocalNodeCmd(m.settings, oldName, name, source))
 			}
-			return m, editSubCmd(m.settings, m.editID, name, source)
+			return m.runSubOperation(editSubCmd(m.settings, m.editID, name, source))
 		}
 	}
 	in := &m.nameInput
@@ -335,7 +341,7 @@ func (m Model) updateAddForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.addForm = addNone
 				m.setStatus("adding local node…")
-				return m, addLocalNodeCmd(m.settings, rawLink, m.subFolder)
+				return m.runSubOperation(addLocalNodeCmd(m.settings, rawLink, m.subFolder))
 			case addFile:
 				return m.fileFormEnter()
 			}
@@ -361,10 +367,10 @@ func (m Model) updateAddForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.addForm = addNone
 			if subscription.IsLocalPath(rawURL) {
 				m.setStatus("importing %s…", name)
-				return m, importFileCmd(name, rawURL, m.settings.SubPath(name), m.subFolder)
+				return m.runSubOperation(importFileCmd(name, rawURL, m.settings.SubPath(name), m.subFolder))
 			}
 			m.setStatus("downloading %s…", name)
-			return m, downloadCmd(name, rawURL, m.settings.SubPath(name), m.subFolder)
+			return m.runSubOperation(downloadCmd(name, rawURL, m.settings.SubPath(name), m.subFolder))
 		}
 	}
 	in := m.addInput()
@@ -396,7 +402,7 @@ func (m Model) fileFormEnter() (tea.Model, tea.Cmd) {
 	}
 	m.addForm = addNone
 	m.setStatus("importing %s…", name)
-	return m, importFileCmd(name, rawPath, m.settings.SubPath(name), m.subFolder)
+	return m.runSubOperation(importFileCmd(name, rawPath, m.settings.SubPath(name), m.subFolder))
 }
 
 func (m Model) updateSelectedSub() (tea.Model, tea.Cmd) {
@@ -413,6 +419,10 @@ func (m Model) updateSelectedSub() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) updateSubByName(name string) (tea.Model, tea.Cmd) {
+	if m.coreBusy {
+		m.setStatus("core operation in progress…")
+		return m, nil
+	}
 	sub, _ := m.settings.FindSub(name)
 	if sub == nil {
 		return m, nil
@@ -422,10 +432,7 @@ func (m Model) updateSubByName(name string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.setStatus("updating %s…", sub.Name)
-	if sub.Path != "" {
-		return m, importFileCmd(sub.Name, sub.Path, m.settings.SubPath(sub.Name), sub.ViewGroup)
-	}
-	return m, downloadCmd(sub.Name, sub.URL, m.settings.SubPath(sub.Name), sub.ViewGroup)
+	return m.runSubOperation(refreshSubCmd(*m.settings, name))
 }
 
 func (m Model) deleteSelectedSub() (tea.Model, tea.Cmd) {
@@ -443,7 +450,7 @@ func (m Model) deleteSelectedSub() (tea.Model, tea.Cmd) {
 		}
 		m.reloadSubs()
 		m.setStatus("deleted local node %s", localName)
-		return m, reloadRuntimeConfigCmd(m.settings, message("local node deleted"))
+		return m.runSubOperation(reloadRuntimeConfigCmd(m.settings, message("local node deleted")))
 	}
 	if err := os.Remove(m.settings.SubPath(sel.id)); err != nil && !os.IsNotExist(err) {
 		m.setErr("delete %s: %v", sel.id, err)
@@ -472,7 +479,7 @@ func (m Model) activateSelectedSub() (tea.Model, tea.Cmd) {
 		return m, loadGroupsCmd(m.settings)
 	}
 	m.setStatus("activating %s…", sel.id)
-	return m, switchSubCmd(m.settings, sel.id)
+	return m.runSubOperation(switchSubCmd(m.settings, sel.id))
 }
 
 func (m Model) viewSubs() string {

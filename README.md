@@ -14,6 +14,7 @@ built with Go and [Bubble Tea](https://github.com/charmbracelet/bubbletea).
 - Add local nodes from share links (vmess, vless, ss, trojan, hysteria2, socks5, http).
 - Organize the subscription view into nested groups. Other subscriptions and custom groups appear first, followed by **Imported configuration files** and **Imported individual nodes**. Press `f` to create a group, `Enter` to open it, and `Esc` to go back. Use Space to mark entries across groups or `Ctrl+A` to toggle all visible entries. Press `m` to choose a destination, then `v` to move. Press `Esc` to cancel and keep your selection.
 - Press `t` to switch between folder and tree views. In the tree, `→` expands a group or enters its first child, and `←` collapses it or selects its parent. Press `s` for default, alphabetical (ascending or descending), or manual order. Press `K` / `J` to move a row up or down among its siblings and switch to manual order. View and sorting preferences persist across restarts.
+- Press `u` to refresh the current subscription. Mark subscriptions with Space across groups, then press `U` to refresh them together. The report shows each result and keeps failed items selected for retry. Press `Enter` on a subscription to apply its cached content.
 - Switch the active subscription and reload the managed core.
 - Choose mihomo, sing-box, or Xray in **Settings → Startup and runtime**.
 - Enable **core update reminders** in **Settings → Core management → Core updates** to check the managed core on startup and while the TUI is open. The check interval defaults to `1d` and accepts values such as `12h` or `30m`. Press `F2` to dismiss the version shown in the upper-right corner.
@@ -29,6 +30,8 @@ group for mihomo, the final outbound for sing-box). Press `Enter` to expand or
 collapse the other rules. Global mode
 shows `GLOBAL`, and direct mode shows `DIRECT`. Press `R` to restart the managed
 core (or start it if stopped), and `r` to refresh. Status refreshes every 3 seconds.
+Press `d` to open a scrollable report on the selected core, listener, TUN
+permissions, stored configuration, and recent log.
 Opening the dashboard or pressing `r` tests the selected nodes with the configured
 test URL (Google by default) and shows direct latency to the same URL. Other rules
 are tested while expanded. Shared nodes are tested once per round.
@@ -113,7 +116,7 @@ Every common TUI action is also a subcommand (built with
 
 ```text
 Information:  status [--json] · version · paths [settings|subs|dir|config|log|pid|bin]
-              subs [--urls] · check [sub] · log [-n N] [-f]
+              subs [--urls] · doctor · check [sub] · log [-n N] [-f]
 Control:      start · stop · restart · use <sub> · update [--all] [--apply] [sub...]
               tun [on|off|toggle] [--force] · mode [rule|global|direct]
               core download [mihomo|sing-box|xray] [--channel stable|alpha]

@@ -63,7 +63,7 @@ routing mode and node selection. Run it without a command to open the TUI.`,
 	root.SetHelpCommandGroupID(groupInfo)
 	root.SetCompletionCommandGroupID(groupInfo)
 
-	for _, c := range []*cobra.Command{statusCmd(), versionCmd(), pathsCmd(), subsCmd(), checkCmd(), logCmd()} {
+	for _, c := range []*cobra.Command{statusCmd(), doctorCmd(), versionCmd(), pathsCmd(), subsCmd(), checkCmd(), logCmd()} {
 		c.GroupID = groupInfo
 		root.AddCommand(c)
 	}
