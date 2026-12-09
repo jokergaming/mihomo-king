@@ -33,10 +33,13 @@ type statusMsg struct {
 }
 
 type groupsMsg struct {
-	groups []api.Group
-	note   text
-	err    error
+	groups   []api.Group
+	note     text
+	err      error
+	xrayNode string
 }
+
+type nodeSwitchMsg struct{ groupsMsg }
 
 type chainMsg struct {
 	note    text
@@ -388,29 +391,33 @@ func reloadRuntimeConfig(s *config.Settings) error {
 }
 
 func loadGroupsCmd(s *config.Settings, note ...text) tea.Cmd {
-	controller, secret := s.Controller, s.Secret
+	settings := *s
 	return func() tea.Msg {
-		if running, _ := mihomo.Running(s); !running {
-			return groupsMsg{err: message("%s is not running; start it from dashboard first", s.ToolLabel())}
-		}
-		if s.Tool() == config.ToolXray {
-			groups, err := s.XrayGroups()
-			msg := groupsMsg{groups: groups, err: err}
-			if len(note) > 0 {
-				msg.note = note[0]
-			}
-			return msg
-		}
-		groups, err := api.New(controller, secret).Groups()
-		if errors.Is(err, api.ErrUnauthorized) {
-			err = message("controller rejected the saved secret; restart %s from dashboard or check %s", s.ToolLabel(), s.ConfigPath())
-		}
-		msg := groupsMsg{groups: groups, err: err}
+		msg := loadGroups(&settings)
 		if len(note) > 0 {
 			msg.note = note[0]
 		}
 		return msg
 	}
+}
+
+func loadGroups(s *config.Settings) groupsMsg {
+	if running, _ := mihomo.Running(s); !running {
+		return groupsMsg{err: message("%s is not running; start it from dashboard first", s.ToolLabel())}
+	}
+	if s.Tool() == config.ToolXray {
+		groups, err := s.XrayGroups()
+		return groupsMsg{groups: groups, err: err}
+	}
+	groups, err := api.New(s.Controller, s.Secret).Groups()
+	return groupsMsg{groups: groups, err: groupAPIError(s, err)}
+}
+
+func groupAPIError(s *config.Settings, err error) error {
+	if errors.Is(err, api.ErrUnauthorized) {
+		return message("controller rejected the saved secret; restart %s from dashboard or check %s", s.ToolLabel(), s.ConfigPath())
+	}
+	return err
 }
 
 func setChainCmd(s *config.Settings, chain *config.ProxyChain) tea.Cmd {
@@ -427,35 +434,55 @@ func setChainCmd(s *config.Settings, chain *config.ProxyChain) tea.Cmd {
 }
 
 func selectNodeAndLoadGroupsCmd(s *config.Settings, group, node string) tea.Cmd {
-	controller, secret := s.Controller, s.Secret
+	settings := *s
 	return func() tea.Msg {
-		if running, _ := mihomo.Running(s); !running {
-			return groupsMsg{err: message("%s is not running; start it from dashboard first", s.ToolLabel())}
-		}
-		if s.Tool() == config.ToolXray {
-			s.XrayNode = node
-			if err := s.Save(); err != nil {
-				return groupsMsg{err: err}
-			}
-			if err := mihomo.Reload(s); err != nil {
-				return groupsMsg{err: err}
-			}
-			groups, err := s.XrayGroups()
-			return groupsMsg{groups: groups, note: message("%s → %s", group, node), err: err}
-		}
-		c := api.New(controller, secret)
-		if err := c.SelectNode(group, node); err != nil {
-			if errors.Is(err, api.ErrUnauthorized) {
-				err = message("controller rejected the saved secret; restart %s from dashboard or check %s", s.ToolLabel(), s.ConfigPath())
-			}
+		return nodeSwitchMsg{selectNodeAndLoadGroups(&settings, group, node)}
+	}
+}
+
+func selectNodeAndLoadGroups(s *config.Settings, group, node string) groupsMsg {
+	if running, _ := mihomo.Running(s); !running {
+		return groupsMsg{err: message("%s is not running; start it from dashboard first", s.ToolLabel())}
+	}
+	note := message("%s → %s", group, node)
+	if s.Tool() == config.ToolXray {
+		next := *s
+		next.XrayNode = node
+		groups, err := next.XrayGroups()
+		if err != nil {
 			return groupsMsg{err: err}
 		}
-		groups, err := c.Groups()
-		if errors.Is(err, api.ErrUnauthorized) {
-			err = message("controller rejected the saved secret; restart %s from dashboard or check %s", s.ToolLabel(), s.ConfigPath())
+		if selectorMemberGroup(groups, group, node) == nil {
+			return groupsMsg{err: message("node %s is unavailable in %s", node, group)}
 		}
-		return groupsMsg{groups: groups, note: message("%s → %s", group, node), err: err}
+		if err := mihomo.CheckActive(&next); err != nil {
+			return groupsMsg{err: err}
+		}
+		if err := mihomo.Reload(&next); err != nil {
+			return groupsMsg{err: restoreXraySelection(s, err)}
+		}
+		if err := next.Save(); err != nil {
+			return groupsMsg{err: restoreXraySelection(s, err)}
+		}
+		return groupsMsg{groups: groups, note: note, xrayNode: node}
 	}
+	c := api.New(s.Controller, s.Secret)
+	if err := c.SelectNode(group, node); err != nil {
+		return groupsMsg{err: groupAPIError(s, err)}
+	}
+	groups, err := c.Groups()
+	return groupsMsg{groups: groups, note: note, err: groupAPIError(s, err)}
+}
+
+func restoreXraySelection(s *config.Settings, err error) error {
+	restore := mihomo.Start
+	if running, _ := mihomo.Running(s); running {
+		restore = mihomo.Reload
+	}
+	if restoreErr := restore(s); restoreErr != nil {
+		return errors.Join(err, fmt.Errorf("restore previous Xray selection: %w", restoreErr))
+	}
+	return err
 }
 
 func testNodeCmd(s *config.Settings, group, node string) tea.Cmd {

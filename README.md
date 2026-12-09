@@ -22,6 +22,7 @@ built with Go and [Bubble Tea](https://github.com/charmbracelet/bubbletea).
 - Convert Clash/mihomo subscriptions into sing-box or Xray runtime config.
 - Toggle TUN mode.
 - Switch the selected node within a proxy group.
+- Press `f` on a member of a selector group to favorite it for the current subscription and group. Press `f` on the dashboard to open favorites, then `Enter` to switch or `f` to remove the selected favorite.
 - Create an entry-to-exit proxy chain and select it in a manual proxy group.
 - Test node and group latency with a configurable test URL.
 
@@ -36,6 +37,9 @@ permissions, stored configuration, and recent log.
 Opening the dashboard or pressing `r` tests the selected nodes with the configured
 test URL (Google by default) and shows direct latency to the same URL. Other rules
 are tested while expanded. Shared nodes are tested once per round.
+The dashboard shows upload and download rates and totals since the managed core
+started. It reads Mihomo traffic statistics directly and calculates sing-box rates
+from connection counters. Traffic statistics are unavailable with the current Xray configuration.
 In **Settings → Latency tests**, **dashboard latency** controls whether latency is shown and tested
 (on by default), and **latency refresh interval** sets automatic testing while
 the dashboard is open (default `10s`; accepts durations such as `30s` or `1m`,

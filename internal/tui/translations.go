@@ -4,6 +4,25 @@ import "mihomo-king/internal/core"
 
 // English templates are stable keys; arguments keep user content untranslated.
 var chinese = map[string]string{
+	"active subscription changed": "当前订阅已变化",
+	"Favorite nodes":              "收藏节点",
+	"f favorites":                 "f 收藏列表",
+	"f toggle favorite":           "f 收藏或取消",
+	"↑/↓ choose · enter switch · f remove favorite · esc back": "↑/↓ 选择 · Enter 切换 · f 取消收藏 · Esc 返回",
+	"choose a node in a selector group to favorite":            "请在手动选择策略组中选中一个节点",
+	"press f on a node in a selector group to add it":          "在手动选择策略组中选中节点后按 f 收藏",
+	"loading favorite nodes…":                                  "正在读取收藏节点…",
+	"favorite node %s is unavailable in %s":                    "收藏的节点 %s 在 %s 中不可用",
+	"favorite added":                                           "已收藏节点",
+	"favorite removed":                                         "已取消收藏",
+	"unavailable":                                              "不可用",
+	"checking availability…":                                   "正在检查可用性…",
+	"node %s is unavailable in %s":                             "节点 %s 在 %s 中不可用",
+	"traffic":                                                  "实时流量",
+	"traffic total":                                            "累计流量",
+	"reading traffic…":                                         "正在读取流量…",
+	"statistics unavailable for Xray":                          "当前 Xray 配置未启用流量统计",
+
 	"enter set path · r rename · s grant permissions · esc back":   "Enter 设置路径 · r 重命名 · s 授予网络权限 · Esc 返回",
 	"enter set path · r rename · esc back":                         "Enter 设置路径 · r 重命名 · Esc 返回",
 	"new binary file name":                                         "新的核心程序文件名",

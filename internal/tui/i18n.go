@@ -78,6 +78,9 @@ func (m Model) toggleLanguage() (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) refreshLanguage() {
+	if m.favorites.open {
+		m.reloadFavorites()
+	}
 	subs, nodes, settings := m.subs, m.nodes, m.settingsList
 	m.reloadSubs()
 	m.reloadSettings()
@@ -162,7 +165,7 @@ func errorText(err error) text {
 		return message(core.MissingGitHubCLIMessage, missing.Cause)
 	}
 	switch err {
-	case core.ErrBinaryName, core.ErrBinaryRunning, mihomo.ErrDarwinTunPrivileges, config.ErrInvalidTunDevice, config.ErrDashboardLatencyInterval, config.ErrCoreUpdateInterval:
+	case core.ErrBinaryName, core.ErrBinaryRunning, mihomo.ErrDarwinTunPrivileges, config.ErrInvalidTunDevice, config.ErrDashboardLatencyInterval, config.ErrCoreUpdateInterval, config.ErrFavoriteSubscriptionChanged:
 		return message(err.Error())
 	default:
 		return message("%s", err.Error())

@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/list"
@@ -14,6 +15,9 @@ import (
 )
 
 func (m Model) updateNodes(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.settingsSaveBusy || m.nodeSwitchBusy {
+		return m, nil
+	}
 	if m.editingTestURL {
 		return m.updateTestURL(msg)
 	}
@@ -36,6 +40,8 @@ func (m Model) updateNodes(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.switchScreen(screenDashboard)
 		case "enter":
 			return m.nodesEnter()
+		case "f":
+			return m.toggleSelectedNodeFavorite()
 		case "c":
 			return m.chooseChainNode()
 		case "x":
@@ -143,6 +149,7 @@ func (m Model) nodesEnter() (tea.Model, tea.Cmd) {
 	if child := m.findGroup(sel.id); child != nil && child.Name != m.curGroup {
 		if g := m.findGroup(m.curGroup); g != nil && isSelectorType(g.Type) {
 			m.pendingGroup = child.Name
+			m.nodeSwitchBusy = true
 			m.setStatus("switching…")
 			return m, selectNodeAndLoadGroupsCmd(m.settings, m.curGroup, child.Name)
 		}
@@ -155,6 +162,7 @@ func (m Model) nodesEnter() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.setStatus("switching…")
+	m.nodeSwitchBusy = true
 	return m, selectNodeAndLoadGroupsCmd(m.settings, m.curGroup, sel.id)
 }
 
@@ -250,6 +258,9 @@ func (m *Model) showMembers(group string) {
 		title := name
 		if name == g.Now {
 			title = "● " + name
+		}
+		if slices.Contains(m.settings.FavoriteNodes, config.FavoriteNode{Subscription: m.settings.Active, Group: group, Node: name}) {
+			title = "★ " + title
 		}
 		items = append(items, item{title: title, desc: m.memberDescription(name), id: name})
 	}

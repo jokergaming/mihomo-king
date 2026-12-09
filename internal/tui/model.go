@@ -76,6 +76,8 @@ type Model struct {
 	dashboardDelays       map[string]dashboardDelayMsg
 	dashboardDelayPending int
 	dashboardDelayNext    time.Time
+	traffic               dashboardTraffic
+	favorites             favoritesView
 
 	// tun enable flow (dashboard modal)
 	tunStage   tunStage
@@ -120,6 +122,7 @@ type Model struct {
 	editingTestURL bool
 	testURLInput   textinput.Model
 	chainEntry     string
+	nodeSwitchBusy bool
 
 	// settings
 	settingsList     list.Model
@@ -247,6 +250,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.historyList.SetSize(max(1, msg.Width-4), bodyH)
 		}
 		m.nodes.SetSize(msg.Width-4, max(3, bodyH-2))
+		if m.favorites.open {
+			m.resizeFavorites()
+		}
 		m.resizeSettingsList()
 		return m, nil
 
@@ -260,7 +266,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.liveMode, m.liveTun, m.capWarn = msg.mode, msg.tun, msg.capWarn
 		m.foreignTun = msg.foreignTun
 		m.liveNodes, m.nodeErr = msg.nodes, msg.nodeErr
-		return m, m.beginDashboardDelays()
+		cmd := tea.Batch(m.beginDashboardDelays(), m.syncTraffic())
+		return m, cmd
+
+	case trafficSample:
+		cmd := m.receiveTraffic(msg)
+		return m, cmd
+
+	case trafficTick:
+		if uint64(msg) == m.traffic.epoch && m.traffic.target.pid > 0 && m.screen == screenDashboard {
+			return m, m.trafficCmd()
+		}
+		return m, nil
 
 	case dashboardDelayMsg:
 		if msg.epoch == m.dashboardDelayEpoch && m.dashboardDelays != nil && m.settings.DashboardLatencyEnabled {
@@ -557,6 +574,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case groupsMsg:
+		if msg.xrayNode != "" {
+			m.settings.XrayNode = msg.xrayNode
+		}
 		if msg.err != nil {
 			m.setErr("API: %s", errorText(msg.err))
 			m.groups = nil
@@ -571,6 +591,58 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.openPendingGroupOrShowGroups()
+		return m, nil
+
+	case nodeSwitchMsg:
+		m.nodeSwitchBusy = false
+		return m.Update(msg.groupsMsg)
+
+	case favoriteGroupsMsg:
+		if m.favorites.open && msg.epoch == m.favorites.epoch {
+			m.favorites.busy = false
+			m.favorites.groups = msg.groups
+			m.reloadFavorites()
+			m.setStatus("")
+			if msg.err != nil {
+				m.setError(msg.err)
+			}
+		}
+		return m, nil
+
+	case favoriteSwitchMsg:
+		m.favorites.busy = false
+		if msg.err != nil {
+			m.favorites.groups = msg.groups
+			m.reloadFavorites()
+			m.setError(msg.err)
+			return m, nil
+		}
+		if msg.xrayNode != "" {
+			m.settings.XrayNode = msg.xrayNode
+		}
+		m.favorites.open = false
+		m.setTextStatus(msg.note)
+		return m.refreshDashboard()
+
+	case favoriteSavedMsg:
+		m.settingsSaveBusy = false
+		if msg.err != nil {
+			m.setError(msg.err)
+			return m, nil
+		}
+		m.settings.FavoriteNodes = msg.nodes
+		if m.favorites.open {
+			m.reloadFavorites()
+		} else {
+			previous := m.nodes
+			m.showMembers(m.curGroup)
+			restoreListState(&m.nodes, previous)
+		}
+		if msg.added {
+			m.setStatus("favorite added")
+		} else {
+			m.setStatus("favorite removed")
+		}
 		return m, nil
 
 	case chainMsg:
@@ -686,6 +758,7 @@ func (m Model) switchScreen(s screen) (Model, tea.Cmd) {
 	if m.screen == screenDashboard && s != screenDashboard {
 		m.dashboardExpanded = false
 		m.clearDashboardDelays()
+		m.resetTraffic()
 	}
 	m.screen = s
 	m.gPending = false
@@ -722,7 +795,11 @@ func (m Model) View() string {
 	case screenSettings:
 		page = m.viewScreen(m.viewSettings())
 	default:
-		page = m.dashboardViewport().View()
+		if m.favorites.open {
+			page = m.viewScreen(m.listView(m.favorites.list))
+		} else {
+			page = m.dashboardViewport().View()
+		}
 	}
 	return m.withCoreUpdateNotice(page)
 }
@@ -799,7 +876,11 @@ func (m Model) screenHelp() string {
 		if m.chainEntry != "" {
 			return m.tr("c choose exit · x cancel chain setup · esc back · / filter")
 		}
-		return m.tr("enter open/select · c set chain · x clear chain · l test · a test group · u set url · esc back · r reload · / filter · tab/1/2/3/4 switch · q quit")
+		help := m.tr("enter open/select · c set chain · x clear chain · l test · a test group · u set url · esc back · r reload · / filter · tab/1/2/3/4 switch · q quit")
+		if group := m.findGroup(m.curGroup); group != nil && isSelectorType(group.Type) {
+			help = m.tr("f toggle favorite") + " · " + help
+		}
+		return help
 	case screenSettings:
 		if m.pendingDeletion != nil {
 			return m.tr("y delete · n/esc cancel")
@@ -833,13 +914,16 @@ func (m Model) screenHelp() string {
 		}
 		return m.tr("enter edit/select · esc back · r refresh · / filter")
 	default:
+		if m.favorites.open {
+			return m.tr("↑/↓ choose · enter switch · f remove favorite · esc back")
+		}
 		switch m.tunStage {
 		case tunAskForeign:
 			return m.tr("d shut down other tun (sudo) · c enable anyway · esc cancel")
 		case tunAskPassword:
 			return m.tr("enter confirm · esc cancel")
 		}
-		return m.tr("d diagnose") + " · " + m.tr("s start · x stop · R restart · t toggle tun · r refresh · tab/2/3/4 switch · q quit")
+		return m.tr("f favorites") + " · " + m.tr("d diagnose") + " · " + m.tr("s start · x stop · R restart · t toggle tun · r refresh · tab/2/3/4 switch · q quit")
 	}
 }
 

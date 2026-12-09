@@ -24,11 +24,22 @@ import (
 // Run the first (selected route) request from a summary's two-probe batch.
 func summaryProbe(t *testing.T, cmd tea.Cmd) dashboardDelayMsg {
 	t.Helper()
-	batch, ok := cmd().(tea.BatchMsg)
-	if !ok || len(batch) != 2 {
-		t.Fatalf("expected selected route and direct probes, got %v", batch)
+	msg := cmd()
+	for {
+		batch, ok := msg.(tea.BatchMsg)
+		if !ok {
+			break
+		}
+		if len(batch) != 2 {
+			t.Fatalf("expected two parallel commands, got %v", batch)
+		}
+		msg = batch[0]()
 	}
-	return batch[0]().(dashboardDelayMsg)
+	probe, ok := msg.(dashboardDelayMsg)
+	if !ok {
+		t.Fatalf("expected selected-route delay, got %T", msg)
+	}
+	return probe
 }
 
 func TestDashboardFoldsOtherRuleProbes(t *testing.T) {

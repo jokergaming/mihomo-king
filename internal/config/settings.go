@@ -79,6 +79,7 @@ type Settings struct {
 	Subscriptions []Subscription `yaml:"subscriptions"`
 	LocalNodes    []LocalNode    `yaml:"local_nodes,omitempty"`
 	Chain         *ProxyChain    `yaml:"chain,omitempty"`
+	FavoriteNodes []FavoriteNode `yaml:"favorite_nodes,omitempty"`
 
 	SubscriptionTree       bool           `yaml:"subscription_tree,omitempty"`
 	SubscriptionSort       string         `yaml:"subscription_sort,omitempty"`
@@ -331,6 +332,9 @@ func (s *Settings) RemoveSub(name string) {
 	if s.Chain != nil && s.Chain.Subscription == name {
 		s.Chain = nil
 	}
+	s.FavoriteNodes = slices.DeleteFunc(slices.Clone(s.FavoriteNodes), func(node FavoriteNode) bool {
+		return node.Subscription == name
+	})
 }
 
 // EditSub changes metadata while keeping the cached body and active selection.
@@ -390,9 +394,19 @@ func (s *Settings) EditSub(oldName, name, source string, isFile bool) (bool, err
 	if s.Chain != nil && s.Chain.Subscription == oldName {
 		s.Chain.Subscription = name
 	}
+	favorites := s.FavoriteNodes
+	if name != oldName {
+		s.FavoriteNodes = slices.Clone(favorites)
+		for i := range s.FavoriteNodes {
+			if s.FavoriteNodes[i].Subscription == oldName {
+				s.FavoriteNodes[i].Subscription = name
+			}
+		}
+	}
 	if err := s.Save(); err != nil {
 		s.Subscriptions[index] = old
 		s.Chain = oldChain
+		s.FavoriteNodes = favorites
 		if s.Active == name && oldName != name {
 			s.Active = oldName
 		}

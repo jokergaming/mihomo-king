@@ -13,6 +13,7 @@ import (
 
 func TestGroupsMsgOpensPendingLocalNode(t *testing.T) {
 	m := Model{
+		settings:     &config.Settings{},
 		nodes:        newList("Nodes"),
 		pendingGroup: config.LocalGroupName,
 		pendingNode:  "local-ss",
@@ -53,6 +54,7 @@ func TestNodesEnterGroupMemberSelectsAndOpensPendingGroup(t *testing.T) {
 
 func TestNodesEnterGroupMemberFromAutoGroupOnlyOpens(t *testing.T) {
 	m := Model{
+		settings: &config.Settings{},
 		groups:   testGroups(),
 		nodes:    newList("Nodes"),
 		curGroup: "AUTO",

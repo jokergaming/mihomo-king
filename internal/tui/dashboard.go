@@ -12,6 +12,9 @@ import (
 )
 
 func (m Model) updateDashboard(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.favorites.open {
+		return m.updateFavorites(msg)
+	}
 	if m.tunStage != tunIdle {
 		return m.updateTunPrompt(msg)
 	}
@@ -27,6 +30,8 @@ func (m Model) updateDashboard(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	switch k.String() {
+	case "f":
+		return m.openFavorites()
 	case "d":
 		m.report = report{title: message("%s diagnostics", m.settings.ToolLabel()), pending: message("Running diagnostic checks…")}
 		settings := *m.settings
@@ -225,6 +230,12 @@ func (m Model) viewDashboard() string {
 				hint = m.tr("Enter to hide other rules (%d)", n)
 			}
 			row("", dimStyle.Render(hint))
+		}
+	}
+	if speed, total := m.trafficText(); speed != "" {
+		row(m.tr("traffic"), speed)
+		if total != "" {
+			row(m.tr("traffic total"), total)
 		}
 	}
 	row(m.tr("controller"), m.settings.Controller)
