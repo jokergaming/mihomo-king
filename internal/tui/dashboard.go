@@ -191,6 +191,11 @@ func (m Model) viewDashboard() string {
 	if m.version != "" {
 		row(m.tr("version"), m.version)
 	}
+	speed, total := m.trafficText()
+	row(m.tr("traffic"), speed)
+	if total != "" {
+		row(m.tr("traffic total"), total)
+	}
 
 	mode := m.liveMode
 	if mode == "" {
@@ -230,12 +235,6 @@ func (m Model) viewDashboard() string {
 				hint = m.tr("Enter to hide other rules (%d)", n)
 			}
 			row("", dimStyle.Render(hint))
-		}
-	}
-	if speed, total := m.trafficText(); speed != "" {
-		row(m.tr("traffic"), speed)
-		if total != "" {
-			row(m.tr("traffic total"), total)
 		}
 	}
 	row(m.tr("controller"), m.settings.Controller)

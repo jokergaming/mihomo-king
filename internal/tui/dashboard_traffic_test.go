@@ -22,12 +22,14 @@ func TestDashboardTrafficMihomoReadsFirstFrameWithTotals(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer server.Close()
-	m := Model{settings: &config.Settings{Controller: server.URL, Secret: "test"}}
-	m, cmd := press(m, statusMsg{running: true, pid: 7})
+	m := Model{settings: &config.Settings{Controller: server.URL, Secret: "test"}, width: 80, height: 8}
+	if got := m.View(); !strings.Contains(got, "traffic") || !strings.Contains(got, "(not running)") {
+		t.Fatalf("stopped dashboard does not show traffic status:\n%s", got)
+	}
+	m, cmd := press(m, statusMsg{running: true, pid: 7, version: "test"})
 	m, next := press(m, cmd())
-	speed, total := m.trafficText()
-	if next == nil || !strings.Contains(speed, "↑ 1.0 KiB/s  ↓ 2.0 KiB/s") || !strings.Contains(total, "↑ 4.0 KiB  ↓ 8.0 KiB") {
-		t.Fatalf("rates = %q, totals = %q", speed, total)
+	if got := m.View(); next == nil || !strings.Contains(got, "↑ 1.0 KiB/s  ↓ 2.0 KiB/s") || !strings.Contains(got, "↑ 4.0 KiB  ↓ 8.0 KiB") {
+		t.Fatalf("first screen does not show live rates and totals:\n%s", got)
 	}
 	m, _ = press(m, statusMsg{running: true, pid: 8})
 	m, _ = press(m, trafficSample{epoch: m.traffic.epoch - 1, at: time.Now(), rates: true})

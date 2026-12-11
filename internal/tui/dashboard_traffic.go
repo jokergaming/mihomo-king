@@ -93,7 +93,7 @@ func (m Model) trafficText() (speed, total string) {
 	sample := m.traffic.sample
 	switch {
 	case !m.running:
-		return "", ""
+		return dimStyle.Render(m.tr("(not running)")), ""
 	case m.settings.Tool() == config.ToolXray:
 		return m.tr("statistics unavailable for Xray"), ""
 	case sample.err != nil:
