@@ -2,13 +2,11 @@ name: Nix
 
 on:
   push:
-    paths:
-      - '**.go'
-      - go.mod
-      - go.sum
-      - flake.nix
-      - flake.lock
-      - .github/workflows/nix.yml
+    # The Flake store path changes with every source revision.
+    branches:
+      - main
+    tags:
+      - 'v*'
   pull_request:
     paths:
       - '**.go'
@@ -26,6 +24,8 @@ jobs:
   build:
     name: build and install (${{ matrix.system }})
     runs-on: ${{ matrix.runner }}
+    env:
+      CACHIX_CACHE_NAME: ${{ vars.CACHIX_CACHE_NAME }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +37,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: cachix/install-nix-action@v31
+      - name: Use project binary cache
+        if: env.CACHIX_CACHE_NAME != ''
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: ${{ env.CACHIX_CACHE_NAME }}
+          skipPush: true
       - name: Check flake
         run: nix flake check --no-update-lock-file --print-build-logs
       - name: Run default package
@@ -66,3 +72,24 @@ jobs:
               assert builtins.elem package nixos.config.environment.systemPackages;
               package.outPath
           '
+      - name: Build the published GitHub Flake
+        id: published
+        if: >-
+          github.event_name != 'pull_request' &&
+          (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        run: |
+          out=$(nix build --no-link --print-out-paths --no-update-lock-file --print-build-logs \
+            "github:${GITHUB_REPOSITORY}/${GITHUB_SHA}")
+          "$out/bin/mihomo-king" --version
+          echo "path=$out" >> "$GITHUB_OUTPUT"
+      - name: Publish and verify the binary cache entry
+        if: env.CACHIX_CACHE_NAME != '' && steps.published.outcome == 'success'
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          STORE_PATH: ${{ steps.published.outputs.path }}
+        run: |
+          : "${CACHIX_AUTH_TOKEN:?Set the CACHIX_AUTH_TOKEN Actions secret}"
+          cachix push "$CACHIX_CACHE_NAME" "$STORE_PATH"
+          store_name=${STORE_PATH##*/}
+          curl --fail --silent --show-error --retry 3 --retry-all-errors \
+            "https://${CACHIX_CACHE_NAME}.cachix.org/${store_name%%-*}.narinfo" >/dev/null
