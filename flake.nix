@@ -3,6 +3,13 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
+  nixConfig = {
+    extra-substituters = [ "https://mihomo-king.cachix.org" ];
+    extra-trusted-public-keys = [
+      "mihomo-king.cachix.org-1:Lm2QHH8T8GKOg7erZ0ixt1jW175PdqUatkl28LKIu/k="
+    ];
+  };
+
   outputs = { self, nixpkgs }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];

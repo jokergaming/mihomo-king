@@ -73,6 +73,9 @@ nix run github:jokergaming/mihomo-king
 nix profile add github:jokergaming/mihomo-king
 ```
 
+要从项目缓存下载已发布的构建，可以在 Nix 提示时接受 Flake 的缓存配置，
+也可以用 `cachix use mihomo-king` 配置缓存。
+
 要在 NixOS 上全局安装，请在系统 flake 中添加输入，并在 `environment.systemPackages` 中引用软件包。
 
 ```nix

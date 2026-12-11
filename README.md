@@ -91,6 +91,10 @@ nix run github:jokergaming/mihomo-king
 nix profile add github:jokergaming/mihomo-king
 ```
 
+To download published builds from the project cache, accept the flake's
+cache settings when Nix prompts, or configure the cache with
+`cachix use mihomo-king`.
+
 For a system-wide installation, add the input to your NixOS flake and reference
 its package from `environment.systemPackages`.
 
