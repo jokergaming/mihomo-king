@@ -9,6 +9,8 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"mihomo-king/internal/config"
 	"mihomo-king/internal/subscription"
@@ -476,7 +478,40 @@ func (m Model) activateSelectedSub() (tea.Model, tea.Cmd) {
 	return m.runSubOperation(switchSubCmd(m.settings, sel.id))
 }
 
+func (m Model) subListSize() (int, int) {
+	// Reserve a line for the active subscription and a gap above the list.
+	return max(1, m.width-appStyle.GetHorizontalFrameSize()), max(3, m.height-8-2)
+}
+
 func (m Model) viewSubs() string {
+	return m.activeSubBanner() + "\n\n" + m.viewSubContent()
+}
+
+func (m Model) activeSubBanner() string {
+	width := m.subs.Width()
+	name := m.settings.Active
+	if name == "" {
+		return dimStyle.MaxWidth(width).Render("○ " + m.tr("No active subscription"))
+	}
+
+	badge := " ● " + m.tr("Active subscription") + " "
+	if width > 0 && ansi.StringWidth(badge)+1+ansi.StringWidth(name) > width {
+		badge = "●"
+	}
+	line := okStyle.Bold(true).Reverse(true).Render(badge) + " " + lipgloss.NewStyle().Bold(true).Render(name)
+	if width > 0 && lipgloss.Width(line) > width {
+		return ansi.Truncate(line, width, "…")
+	}
+	if folder := m.subParent(name); folder != "" {
+		path := "  │  " + m.subFolderPath(folder)
+		if width == 0 || lipgloss.Width(line)+ansi.StringWidth(path) <= width {
+			line += labelStyle.Render(path)
+		}
+	}
+	return line
+}
+
+func (m Model) viewSubContent() string {
 	if m.historyName != "" {
 		history := m.historyList
 		history.Title = m.tr("Subscription history · %s", m.historyName)

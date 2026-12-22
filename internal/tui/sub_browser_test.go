@@ -7,9 +7,73 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"mihomo-king/internal/config"
 )
+
+func TestActiveSubStaysAboveBrowser(t *testing.T) {
+	m := editableSubsTestModel(t)
+	m.settings.SubscriptionGroups = []string{"Work", "Work/Asia"}
+	m.settings.Subscriptions = []config.Subscription{
+		{Name: "Tokyo", ViewGroup: "Work/Asia", URL: "https://example.com/private"},
+		{Name: "Backup", Path: "backup.yaml"},
+	}
+	m.settings.Active = "Tokyo"
+	m.reloadSubs()
+	m, _ = press(m, tea.WindowSizeMsg{Width: 120, Height: 20})
+
+	check := func(want string) {
+		t.Helper()
+		banner, _, _ := strings.Cut(ansi.Strip(m.viewSubs()), "\n")
+		if !strings.Contains(banner, want) || strings.Contains(banner, "private") {
+			t.Fatalf("expected %q in banner, got %q", want, banner)
+		}
+		if page := m.View(); lipgloss.Height(page) > m.height {
+			t.Fatalf("subscriptions exceed terminal height:\n%s", page)
+		}
+	}
+	const active = "● Active subscription  Tokyo  │  Work / Asia"
+	check(active)
+	assertSubRows(t, m, folderRowPrefix+"Work", folderRowPrefix+fileSubFolder, folderRowPrefix+nodeSubFolder)
+	m.openSubFolder(fileSubFolder)
+	check(active)
+	m.subs.SetFilterText("no-match")
+	check(active)
+	if len(m.subs.VisibleItems()) != 0 {
+		t.Fatal("active subscription appeared as a filter result")
+	}
+	m.openSubFolder("")
+	m.settings.SubscriptionTree = true
+	m.reloadSubs()
+	check(active)
+	m = switchLanguage(t, m)
+	check("● 当前订阅  Tokyo  │  Work / Asia")
+	m, _ = press(m, subSwitchedMsg{name: "Backup"})
+	check("● 当前订阅  Backup  │  本地导入配置文件")
+	m.settings.RemoveSub("Backup")
+	m.reloadSubs()
+	check("○ 尚未启用订阅")
+}
+
+func TestActiveSubBannerPrioritizesName(t *testing.T) {
+	m := editableSubsTestModel(t)
+	m.settings.Language = config.LanguageChinese
+	m.settings.Active = "香港主线路"
+	m.settings.Subscriptions = []config.Subscription{{Name: m.settings.Active, Path: "config.yaml"}}
+	for _, width := range []int{32, 20, 14} {
+		m, _ = press(m, tea.WindowSizeMsg{Width: width, Height: 20})
+		line := ansi.Strip(m.activeSubBanner())
+		want := m.settings.Active
+		if width == 14 {
+			want = "香港主…"
+		}
+		if !strings.Contains(line, want) || lipgloss.Width(line) > width-4 || lipgloss.Height(line) != 1 {
+			t.Fatalf("width %d: got %q, want %q on one line", width, line, want)
+		}
+	}
+}
 
 func saveSubKey(t *testing.T, m Model, key tea.KeyMsg) Model {
 	t.Helper()

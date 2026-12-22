@@ -245,9 +245,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if bodyH < 3 {
 			bodyH = 3
 		}
-		m.subs.SetSize(msg.Width-4, bodyH)
+		m.subs.SetSize(m.subListSize())
 		if m.historyName != "" {
-			m.historyList.SetSize(max(1, msg.Width-4), bodyH)
+			m.historyList.SetSize(m.subListSize())
 		}
 		m.nodes.SetSize(msg.Width-4, max(3, bodyH-2))
 		if m.favorites.open {

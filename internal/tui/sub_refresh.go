@@ -247,7 +247,7 @@ func (m Model) showSubHistory(msg subHistoryMsg) (tea.Model, tea.Cmd) {
 		m.historyName = msg.name
 		m.historyList = newList("")
 		m.historyList.SetFilteringEnabled(false)
-		m.historyList.SetSize(max(1, m.width-4), max(3, m.height-8))
+		m.historyList.SetSize(m.subListSize())
 		rows := make([]list.Item, 0, len(msg.versions))
 		for _, version := range msg.versions {
 			rows = append(rows, item{id: version.Format(time.RFC3339Nano), title: version.Local().Format("2006-01-02 15:04:05.000")})

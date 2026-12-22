@@ -88,6 +88,8 @@ var chinese = map[string]string{
 	"←/→ collapse/expand":                                                                         "←/→ 收起/展开",
 	"view settings saved":                                                                         "视图设置已保存",
 	"Subscriptions · tree":                                                                        "订阅 · 树形视图",
+	"Active subscription":                                                                         "当前订阅",
+	"No active subscription":                                                                      "尚未启用订阅",
 	"%d selected":                                                                                 "已选 %d 项",
 	"Subscription sort order":                                                                     "订阅排序",
 	"↑/↓ choose · enter save · esc cancel":                                                        "↑/↓ 选择 · enter 保存 · esc 取消",

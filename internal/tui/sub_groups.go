@@ -47,20 +47,24 @@ func parentSubFolder(group string) string {
 	return ""
 }
 
+func (m Model) subFolderPath(group string) string {
+	top, rest, nested := strings.Cut(group, "/")
+	for _, folder := range defaultSubFolders {
+		if top == folder.id {
+			top = m.tr(folder.label)
+			break
+		}
+	}
+	if nested {
+		return top + " / " + strings.ReplaceAll(rest, "/", " / ")
+	}
+	return top
+}
+
 func (m Model) subFolderTitle() string {
 	title := m.tr("Subscriptions")
 	if m.subFolder != "" {
-		top, rest, nested := strings.Cut(m.subFolder, "/")
-		for _, folder := range defaultSubFolders {
-			if top == folder.id {
-				top = m.tr(folder.label)
-				break
-			}
-		}
-		title += " / " + top
-		if nested {
-			title += " / " + strings.ReplaceAll(rest, "/", " / ")
-		}
+		title += " / " + m.subFolderPath(m.subFolder)
 	}
 	if len(m.movingSubs) > 0 {
 		return m.tr("Move %d item(s) to %s", len(m.movingSubs), title)
