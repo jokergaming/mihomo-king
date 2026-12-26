@@ -1,7 +1,10 @@
 package subscription
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -381,5 +384,52 @@ func TestDownloadErrorHidesToken(t *testing.T) {
 	_, err := Download("http://127.0.0.1:1/sub?token=secret")
 	if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), "127.0.0.1:1") {
 		t.Fatalf("Download error = %v", err)
+	}
+}
+
+func TestDownloadBoundaries(t *testing.T) {
+	prefix := "proxies: [{name: A, type: direct}]\n#"
+	data := prefix + strings.Repeat("x", maxBody-len(prefix))
+	if body, err := readBody(strings.NewReader(data)); err != nil || len(body) != maxBody {
+		t.Fatalf("at limit: %d %v", len(body), err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.(http.Flusher).Flush()
+		io.WriteString(w, data)
+		io.WriteString(w, "x")
+	}))
+	defer srv.Close()
+	if res, err := Download(srv.URL); res != nil || err == nil || !strings.Contains(err.Error(), "32 MiB") {
+		t.Fatalf("oversize response: %v", err)
+	}
+}
+
+func TestDownloadSafeErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect" {
+			w.Header().Set("Location", "/%zz?token=secret")
+			w.WriteHeader(302)
+			return
+		}
+		if r.Header.Get("User-Agent") == userAgent {
+			io.WriteString(w, "proxies: []")
+			return
+		}
+		http.Error(w, "secret", 429)
+	}))
+	defer srv.Close()
+	for link, want := range map[string]string{"https://example.invalid/%zz?token=secret": "invalid subscription URL", srv.URL + "/redirect": "failed", srv.URL + "/?token=secret": "rate limited"} {
+		_, err := Download(link)
+		if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), want) {
+			t.Errorf("unsafe or inaccurate error: %v", err)
+		}
+	}
+	if !strings.Contains(requestError("example.org", context.DeadlineExceeded).Error(), "timed out") {
+		t.Error("timeout not classified")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := download(ctx, srv.URL); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled request: %v", err)
 	}
 }

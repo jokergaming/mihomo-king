@@ -105,7 +105,7 @@ type Model struct {
 	updatePrompt    string
 	subBusy         bool
 	subBatch        bool
-	subQueue        []string
+	batch           *previewBatch
 	subPreviews     []subPreview
 	historyName     string
 	historyList     list.Model
@@ -221,6 +221,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		case "ctrl+c":
+			m.stopBatch()
 			return m, tea.Quit
 		case "ctrl+l":
 			return m.toggleLanguage()
@@ -491,6 +492,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.subBusy = false
 		return m.Update(msg.result)
 
+	case batchResult:
+		return m.finishPreview(msg)
 	case subPreview:
 		return m.showSubPreview(msg)
 

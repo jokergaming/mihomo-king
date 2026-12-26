@@ -67,12 +67,14 @@ func (m Model) updateReport(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.saveSubPreviews()
 			}
 		case "esc":
+			m.stopBatch()
 			if m.report.pending.key == "" {
 				m.report = report{}
 				m.subBatch = false
 				m.subPreviews = nil
 			}
 		case "q":
+			m.stopBatch()
 			return m, tea.Quit
 		default:
 			v, cmd := m.reportViewport().Update(k)

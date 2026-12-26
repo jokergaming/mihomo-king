@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -54,16 +55,31 @@ func (m Model) beginSubPreview(name, source string) (tea.Model, tea.Cmd) {
 	})
 }
 
+const previewConcurrency = 4
+
+type previewBatch struct {
+	ctx                context.Context
+	cancel             context.CancelFunc
+	results            []subPreview
+	started, completed int
+}
+type batchResult struct {
+	batch   *previewBatch
+	index   int
+	preview subPreview
+}
+
 func (m Model) beginBatchSubRefresh() (tea.Model, tea.Cmd) {
 	if len(m.checkedSubs) == 0 {
 		m.setErr("select subscriptions with Space before pressing U")
 		return m, nil
 	}
+	var results []subPreview
 	m.subBatch = true
 	m.report = report{title: message("Batch subscription update")}
 	for _, sub := range m.settings.Subscriptions {
 		if m.checkedSubs[sub.Name] {
-			m.subQueue = append(m.subQueue, sub.Name)
+			results = append(results, subPreview{name: sub.Name})
 		}
 	}
 	for _, node := range m.settings.LocalNodes {
@@ -71,25 +87,66 @@ func (m Model) beginBatchSubRefresh() (tea.Model, tea.Cmd) {
 			m.report.lines = append(m.report.lines, message("Skipped %s (individual local node)", node.Name))
 		}
 	}
-	return m.nextSubPreview()
-}
-
-func (m Model) nextSubPreview() (tea.Model, tea.Cmd) {
-	if len(m.subQueue) == 0 {
+	if len(results) == 0 {
 		return m, nil
 	}
-	name := m.subQueue[0]
-	m.report.pending = message("Reading subscription %s (%d remaining)…", name, len(m.subQueue))
-	m.subQueue = m.subQueue[1:]
-	settings := *m.settings
-	return m.runSubOperation(func() tea.Msg {
-		change, err := subscription.PrepareRefresh(&settings, name)
-		return subPreview{name: name, change: change, err: err}
-	})
+	ctx, cancel := context.WithCancel(context.Background())
+	m.batch = &previewBatch{ctx: ctx, cancel: cancel, results: results}
+	m.subBusy = true
+	return m.schedulePreviews()
+}
+
+func (m Model) schedulePreviews() (tea.Model, tea.Cmd) {
+	b := m.batch
+	m.report.pending = message("Reading subscriptions (%d/%d complete) · esc cancel", b.completed, len(b.results))
+	var cmds []tea.Cmd
+	for b.started < len(b.results) && b.started-b.completed < previewConcurrency {
+		i := b.started
+		b.started++
+		name := b.results[i].name
+		settings := *m.settings
+		cmds = append(cmds, func() tea.Msg {
+			change, err := subscription.PrepareRefreshContext(b.ctx, &settings, name)
+			return batchResult{b, i, subPreview{name, change, err}}
+		})
+	}
+	return m, tea.Batch(cmds...)
+}
+
+func (m Model) finishPreview(msg batchResult) (tea.Model, tea.Cmd) {
+	b := m.batch
+	if b != msg.batch {
+		return m, nil
+	}
+	b.results[msg.index] = msg.preview
+	b.completed++
+	if b.completed < len(b.results) {
+		return m.schedulePreviews()
+	}
+	m.stopBatch()
+	for _, preview := range b.results {
+		m.appendPreview(preview)
+	}
+	return m, nil
+}
+
+func (m *Model) stopBatch() {
+	if m.batch == nil {
+		return
+	}
+	m.batch.cancel()
+	m.batch = nil
+	m.subBusy = false
+	m.report.pending = text{}
 }
 
 func (m Model) showSubPreview(preview subPreview) (tea.Model, tea.Cmd) {
 	m.report.pending = text{}
+	m.appendPreview(preview)
+	return m, nil
+}
+
+func (m *Model) appendPreview(preview subPreview) {
 	if preview.err != nil {
 		m.report.lines = append(m.report.lines, message("Failed to preview %s (%s)", preview.name, subChangeError(preview.err)))
 	} else {
@@ -107,13 +164,9 @@ func (m Model) showSubPreview(preview subPreview) (tea.Model, tea.Cmd) {
 		}
 		m.subPreviews = append(m.subPreviews, preview)
 	}
-	if len(m.subQueue) > 0 {
-		return m.nextSubPreview()
-	}
 	if len(m.subPreviews) > 0 {
 		m.report.help = message("enter save to cache · esc cancel")
 	}
-	return m, nil
 }
 
 func (m Model) saveSubPreviews() (tea.Model, tea.Cmd) {

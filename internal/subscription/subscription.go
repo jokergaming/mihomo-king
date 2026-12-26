@@ -4,11 +4,13 @@ package subscription
 
 import (
 	"cmp"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -63,11 +65,15 @@ type Result struct {
 // Download fetches a subscription URL in any format Parse accepts. Some
 // providers serve an empty Clash config but a usable node list for v2rayN.
 func Download(rawURL string) (*Result, error) {
-	emptyResult, err := downloadWithUserAgent(rawURL, userAgent)
+	return download(context.Background(), rawURL)
+}
+
+func download(ctx context.Context, rawURL string) (*Result, error) {
+	emptyResult, err := downloadWithUserAgent(ctx, rawURL, userAgent)
 	if !errors.Is(err, errNoProxies) {
 		return emptyResult, err
 	}
-	res, retryErr := downloadWithUserAgent(rawURL, nodeListUserAgent)
+	res, retryErr := downloadWithUserAgent(ctx, rawURL, nodeListUserAgent)
 	if retryErr != nil {
 		if errors.Is(retryErr, errNoProxies) || errors.Is(retryErr, errPlaceholderNodes) {
 			emptyResult.NoNodes = true
@@ -79,32 +85,73 @@ func Download(rawURL string) (*Result, error) {
 	return res, nil
 }
 
-func downloadWithUserAgent(rawURL, agent string) (*Result, error) {
-	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, err
+// DownloadError carries only safe display values. Network errors may include
+// credentials in nested redirect URLs, response status text or parse errors.
+type DownloadError struct {
+	Template string
+	Args     []any
+}
+
+func (e *DownloadError) Error() string            { return fmt.Sprintf(e.Template, e.Args...) }
+func downloadError(key string, args ...any) error { return &DownloadError{key, args} }
+
+func requestError(host string, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	if n, ok := errors.AsType[net.Error](err); ok && n.Timeout() {
+		return downloadError("request to %s timed out (retry later)", host)
+	}
+	return downloadError("request to %s failed (check connectivity and TLS)", host)
+}
+
+func statusError(code int) error {
+	switch {
+	case code == http.StatusUnauthorized || code == http.StatusForbidden:
+		return downloadError("HTTP %d (check subscription credentials and expiry)", code)
+	case code == http.StatusTooManyRequests:
+		return downloadError("HTTP %d (rate limited, retry later)", code)
+	case code >= 500 && code < 600:
+		return downloadError("HTTP %d (provider error, retry later)", code)
+	default:
+		return downloadError("HTTP %d (check the subscription link)", code)
+	}
+}
+
+func readBody(r io.Reader) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, maxBody+1))
+	if len(body) > maxBody {
+		return nil, downloadError("subscription exceeds %d MiB", maxBody>>20)
+	}
+	return body, err
+}
+
+func downloadWithUserAgent(ctx context.Context, rawURL, agent string) (*Result, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil || req.URL.Hostname() == "" || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
+		return nil, downloadError("invalid subscription URL (check the link)")
 	}
 	req.Header.Set("User-Agent", agent)
-
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		// The URL usually carries an access token; name only the host.
-		if uerr, ok := errors.AsType[*url.Error](err); ok {
-			uerr.URL = req.URL.Host
-		}
-		return nil, err
+		return nil, requestError(req.URL.Host, err)
 	}
 	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-	if err != nil {
-		return nil, err
-	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("subscription returned %s", resp.Status)
+		return nil, statusError(resp.StatusCode)
+	}
+	body, err := readBody(resp.Body)
+	if err != nil {
+		if _, ok := err.(*DownloadError); ok {
+			return nil, err
+		}
+		return nil, requestError(req.URL.Host, err)
 	}
 	res, err := Parse(body)
+	if err != nil && !errors.Is(err, errNoProxies) && !errors.Is(err, errPlaceholderNodes) {
+		return nil, downloadError("invalid subscription response (check format and link)")
+	}
 	if res != nil {
 		res.UserInfo = resp.Header.Get("subscription-userinfo")
 	}
@@ -118,12 +165,9 @@ func ReadFile(path string) (*Result, error) {
 		return nil, err
 	}
 	defer f.Close()
-	body, err := io.ReadAll(io.LimitReader(f, maxBody+1))
+	body, err := readBody(f)
 	if err != nil {
 		return nil, err
-	}
-	if len(body) > maxBody {
-		return nil, fmt.Errorf("%s is larger than %d MiB", path, maxBody>>20)
 	}
 	return Parse(body)
 }

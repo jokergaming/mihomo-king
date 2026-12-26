@@ -160,7 +160,7 @@ var chinese = map[string]string{
 
 	"Subscription change preview · %s":                           "订阅变更预览 · %s",
 	"Reading subscription %s…":                                   "正在读取订阅 %s…",
-	"Reading subscription %s (%d remaining)…":                    "正在读取订阅 %s（剩余 %d 条）…",
+	"Reading subscriptions (%d/%d complete) · esc cancel":        "正在读取订阅（已完成 %d/%d）· Esc 取消",
 	"Reading subscription version…":                              "正在读取订阅版本…",
 	"Saving subscription changes…":                               "正在保存订阅变更…",
 	"Save results":                                               "保存结果",
@@ -437,4 +437,14 @@ var chinese = map[string]string{
 	"Cannot read the LAN proxy address: %v":          "无法读取局域网代理地址：%v",
 	"Run on another device after starting the proxy": "启动代理后在局域网设备上运行",
 	"Run on another device on the LAN":               "在局域网设备上运行",
+
+	"invalid subscription URL (check the link)":             "订阅链接无效，请检查地址",
+	"subscription exceeds %d MiB":                           "订阅超过 %d MiB 限制",
+	"request to %s timed out (retry later)":                 "请求 %s 超时，请稍后重试",
+	"request to %s failed (check connectivity and TLS)":     "请求 %s 失败，请检查网络和 TLS",
+	"HTTP %d (check subscription credentials and expiry)":   "HTTP %d（请检查订阅凭据和有效期）",
+	"HTTP %d (rate limited, retry later)":                   "HTTP %d（请求过于频繁，请稍后重试）",
+	"HTTP %d (provider error, retry later)":                 "HTTP %d（服务商异常，请稍后重试）",
+	"HTTP %d (check the subscription link)":                 "HTTP %d（请检查订阅地址）",
+	"invalid subscription response (check format and link)": "订阅响应无效，请检查格式和链接",
 }

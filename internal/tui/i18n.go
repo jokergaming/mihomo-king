@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/charmbracelet/bubbles/list"
@@ -9,6 +10,7 @@ import (
 	"mihomo-king/internal/config"
 	"mihomo-king/internal/core"
 	"mihomo-king/internal/mihomo"
+	"mihomo-king/internal/subscription"
 )
 
 // Keep templates separate from user data and render at display time, including
@@ -160,6 +162,9 @@ func errorText(err error) text {
 	// Match direct UI messages only; unwrapping could discard backend context.
 	if t, ok := err.(text); ok {
 		return t
+	}
+	if d, ok := errors.AsType[*subscription.DownloadError](err); ok {
+		return message(d.Template, d.Args...)
 	}
 	if missing, ok := err.(*core.MissingGitHubCLIError); ok {
 		return message(core.MissingGitHubCLIMessage, missing.Cause)

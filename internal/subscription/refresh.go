@@ -2,6 +2,7 @@ package subscription
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -45,11 +46,18 @@ func Refresh(s *config.Settings, name string) (*Result, error) {
 
 // PrepareRefresh reads the source and compares it with the cached configuration.
 func PrepareRefresh(s *config.Settings, name string) (*Change, error) {
+	return PrepareRefreshContext(context.Background(), s, name)
+}
+
+func PrepareRefreshContext(ctx context.Context, s *config.Settings, name string) (*Change, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	sub, err := findSavedSub(s, name)
 	if err != nil {
 		return nil, err
 	}
-	return prepareRefresh(s, sub, sub.URL, sub.Path)
+	return prepareRefresh(ctx, s, sub, sub.URL, sub.Path)
 }
 
 // PrepareReplacement previews re-importing an existing name from a different source.
@@ -63,12 +71,12 @@ func PrepareReplacement(s *config.Settings, name, source string) (*Change, error
 		if err != nil {
 			return nil, err
 		}
-		return prepareRefresh(s, sub, "", path)
+		return prepareRefresh(context.Background(), s, sub, "", path)
 	}
-	return prepareRefresh(s, sub, source, "")
+	return prepareRefresh(context.Background(), s, sub, source, "")
 }
 
-func prepareRefresh(s *config.Settings, sub config.Subscription, url, path string) (*Change, error) {
+func prepareRefresh(ctx context.Context, s *config.Settings, sub config.Subscription, url, path string) (*Change, error) {
 	body, err := readCache(s.SubPath(sub.Name))
 	if err != nil {
 		return nil, err
@@ -77,7 +85,7 @@ func prepareRefresh(s *config.Settings, sub config.Subscription, url, path strin
 	if path != "" {
 		res, err = ReadFile(path)
 	} else {
-		res, err = Download(url)
+		res, err = download(ctx, url)
 	}
 	if err != nil {
 		return nil, err
